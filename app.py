@@ -150,8 +150,14 @@ def register(db, actor, owner, carrier, tracking, point, shelf, ts=None, hold=Fa
 
 
 def init():
-    with connect(DB, True) as db:
-        schema(db, DEMO)
+    provisioned = not DEMO and os.getenv("CAMPUS_SCHEMA_READY") == "true"
+    with connect(DB, not provisioned) as db:
+        if provisioned:
+            row = db.one("SELECT mode FROM instance WHERE id=1")
+            if not row or row["mode"] != "campus":
+                raise RuntimeError("Expected an initialized campus database.")
+        else:
+            schema(db, DEMO)
         if not db.one("SELECT 1 FROM pickup_points"):
             for point, desc in POINTS.items():
                 db.run("INSERT INTO pickup_points VALUES(?,?)", point, desc)
