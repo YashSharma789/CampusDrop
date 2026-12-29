@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "CampusDrop",
+    "slug": "campusdrop",
+    "scheme": "campusdrop",
+    "version": "1.0.0",
+    "icon": "./icon.png",
+    "userInterfaceStyle": "dark",
+    "android": { "package": "app.campusdrop.student" },
+    "ios": { "bundleIdentifier": "app.campusdrop.student" },
+    "plugins": ["expo-web-browser"]
+  }
+}
