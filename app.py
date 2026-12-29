@@ -457,7 +457,39 @@ def login(data: dict, request: Request = None):
         )
         return dict(token=key)
 
-
+@app.post("/api/auth/signup")
+@app.post("/api/signup")
+def signup(data: dict, request: Request = None):
+    check(not SUPA, "Use campus SSO to sign in.")
+    if request and not DEMO:
+        limit(("signup", request.client.host if request.client else "global"), 15)
+    uid = str(data.get("id", "")).strip().upper()
+    name = str(data.get("name", "")).strip()
+    role = str(data.get("role", "student")).strip().lower()
+    pw = str(data.get("password", ""))
+    check(re.fullmatch(r"[A-Z0-9_-]{2,30}", uid), "Campus ID must be 2–30 letters, digits, _ or -.")
+    check(0 < len(name) <= 50, "Enter your full name (1–50 characters).")
+    check(role in ("student", "security", "admin"), "Choose a valid role.")
+    check(len(pw) >= 6, "Password must be at least 6 characters.")
+    with transaction() as db:
+        try:
+            db.run(
+                "INSERT INTO users(id,name,role,password) VALUES(?,?,?,?)",
+                uid,
+                name,
+                role,
+                password(pw),
+            )
+        except IntegrityError:
+            raise HTTPException(409, "Campus ID already exists. Sign in instead.")
+        audit(db, uid, "signup", uid + " · " + role)
+        key = secrets.token_urlsafe(32)
+        db.run("DELETE FROM sessions WHERE until<=?", now())
+        db.run(
+            "INSERT INTO sessions VALUES(?,?,?)", digest(key), uid, now() + 28800
+        )
+        return dict(token=key)
+        
 def demo_accounts(db):
     return (
         [
