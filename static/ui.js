@@ -827,6 +827,10 @@ async function action(a, id) {
   switch (a) {
     case "google":
       return googleSignIn();
+      case "showSignUp":
+      return signUp();
+    case "showSignIn":
+      return signIn();
     case "Close":
       return closeModal();
     case "account":
