@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: campusdrop-portal
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: CAMPUS_MODE
+        value: campus
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
