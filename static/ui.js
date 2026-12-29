@@ -143,7 +143,10 @@ function signIn() {
   lastView = "";
   $("header").innerHTML = "";
   document.body.classList.remove("signed");
-  main.innerHTML = `<section class="login panel">${brand}<h2>Sign in</h2><p>${esc(cfg.university)}</p>${cfg.google ? btn("google", "Continue with Google", "", "wide soft") : ""}${cfg.accounts.length ? accountList() : `<form data-form="login">${input(cfg.supabase ? "University email" : "Campus ID", "id", "", 160)}${input("Password", "password", "", 100, "password")}<button class="primary">Sign in</button></form>`}</section>`;
+  main.innerHTML = `<section class="login panel">${brand}<h2>Sign in</h2><p>${esc(cfg.university)}</p>${cfg.google ? btn("google", "Continue with Google", "", "wide soft") : ""}${cfg.accounts.length ? accountList() : `<form data-form="login">${input(cfg.supabase ? "University email" : "Campus ID", "id", "e.g. ST101", 160)}${input("Password", "password", "", 100, "password")}<button class="primary">Sign in</button></form>${cfg.supabase ? "" : btn("showSignUp", "Create new account", "user-plus", "wide soft")}`}</section>`;
+}
+function signUp() {
+  main.innerHTML = `<section class="login panel">${brand}<h2>Create account</h2><p>${esc(cfg.university)}</p><form data-form="signup">${input("Campus ID", "id", "e.g. ST101", 30)}${input("Full name", "name", "e.g. Yash Sharma", 50)}${select("Role", "role", [["student", "Student"], ["security", "Security guard"], ["admin", "Admin"]])}${input("Password", "password", "At least 6 characters", 100, "password")}<button class="primary">Sign up</button></form>${btn("showSignIn", "Back to sign in", "", "wide soft")}</section>`;
 }
 async function login(data) {
   const key = (await call("login", data)).token;
