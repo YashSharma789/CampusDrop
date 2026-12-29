@@ -1073,6 +1073,17 @@ document.onsubmit = async (e) => {
   try {
     if (f.dataset.id) d.id = +f.dataset.id;
     if (a == "login") return await login(d);
+    if (a == "signup") {
+      const key = (await call("signup", d)).token;
+      token = sessionStorage.keyCD = key;
+      page = "Overview";
+      query = "";
+      filter = "All";
+      closeModal();
+      await refresh();
+      updates();
+      return toast("Account created!");
+    }
     if (a == "verify") return await verify(d.code.trim());
     if (d.checked) d.checked = d.checked === "on";
     if (a === "register") {
