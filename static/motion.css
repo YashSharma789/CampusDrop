@@ -1,0 +1,253 @@
+/* Motion layers never receive input. Keep the actual click targets fixed. */
+.ambient,
+.readingLine {
+  display: none;
+  pointer-events: none;
+}
+aside .location.paired,
+.columns article.paired {
+  background:
+    linear-gradient(100deg, #edc78616, transparent 90%), var(--surface);
+  box-shadow: inset 3px 0 var(--gold);
+}
+aside .location.paired .placeIcon,
+article.paired .meta > span:first-child {
+  color: var(--action);
+}
+aside .location.paired .placeIcon {
+  background: #c8a15d21;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero .art {
+    /* Extend the top edge so the illustration can drift as the page scrolls. */
+    top: -10px;
+    height: calc(100% + 10px);
+    translate: 0 var(--depth, 0px);
+  }
+  .readingLine {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 2px;
+    z-index: 8;
+    background: linear-gradient(90deg, #739dff, #b8caff 52%, var(--gold));
+    transform-origin: left;
+    transform: scaleX(0);
+    box-shadow: 0 0 10px #89acff99;
+  }
+  .placeIcon,
+  .logo,
+  .square,
+  .avatar,
+  nav button svg,
+  .actions button svg,
+  .tag,
+  .meta span {
+    transition:
+      transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1),
+      box-shadow 0.3s,
+      background-color 0.26s,
+      color 0.24s;
+  }
+  .location:focus-visible .placeIcon,
+  article:focus-within .logo {
+    transform: translateY(-2px);
+  }
+  .actions button:active,
+  .location:active,
+  .account:active {
+    transform: scale(0.985);
+  }
+  .heading:focus-within .find:focus-within > svg {
+    color: var(--gold);
+  }
+  .find input:focus-visible {
+    outline: 0;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px #eac17c24;
+  }
+  .hero.arrive .eyebrow i {
+    animation: signal 1.8s ease-out 2;
+  }
+  @keyframes signal {
+    0% {
+      box-shadow: 0 0 0 0 #f7ce86ab;
+    }
+    80%,
+    100% {
+      box-shadow: 0 0 0 10px #f7ce8600;
+    }
+  }
+}
+@media (any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) {
+  body {
+    isolation: isolate;
+  }
+  .ambient {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    width: 540px;
+    height: 540px;
+    opacity: 0;
+    transition: opacity 0.42s;
+    background: radial-gradient(closest-side, #4877ff50, transparent);
+  }
+  .ambient.visible {
+    opacity: 1;
+  }
+  article.panel,
+  aside .panel,
+  .metrics .panel,
+  .login {
+    position: relative;
+    isolation: isolate;
+  }
+  :is(.hero, article.panel, aside .panel, .metrics .panel, .login)::before,
+  :is(.hero, article.panel, aside .panel, .metrics .panel, .login)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.38s;
+  }
+  :is(.hero, article.panel, aside .panel, .metrics .panel, .login)::before {
+    z-index: -1;
+    background: radial-gradient(
+      310px circle at var(--mx) var(--my),
+      #6997ff32,
+      transparent 99%
+    );
+  }
+  :is(.hero, article.panel, aside .panel, .metrics .panel, .login)::after {
+    z-index: 1;
+    padding: 1px;
+    background: radial-gradient(
+      230px circle at var(--mx) var(--my),
+      #f3d29bee,
+      #8eaef8ab 45%,
+      transparent 100%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  :is(.hero, article.panel, aside .panel, .metrics .panel, .login).lit::before,
+  :is(.hero, article.panel, aside .panel, .metrics .panel, .login).lit::after {
+    opacity: 1;
+    transition-duration: 0.2s;
+  }
+  .hero::before {
+    background:
+      radial-gradient(
+        280px circle at var(--mx) var(--my),
+        #83b4ff50,
+        transparent
+      ),
+      radial-gradient(#a9ccff44 0.75px, transparent 1px) 0 0/15px 15px;
+    mask-image: radial-gradient(
+      390px circle at var(--mx) var(--my),
+      #000 28%,
+      transparent
+    );
+  }
+  .hero .art {
+    transition: transform 0.55s cubic-bezier(0.2, 0.76, 0.32, 1);
+  }
+  .hero.lit .art {
+    transform: translate3d(var(--pan-x), var(--pan-y), 0) scale(1.055);
+  }
+  .hero.lit .eyebrow i {
+    box-shadow:
+      0 0 0 4px #efc78030,
+      0 0 15px #ffda86;
+  }
+  article.lit .logo,
+  .location:hover .placeIcon,
+  .event:hover .square,
+  .user:hover .avatar {
+    transform: translateY(-2px) scale(1.05);
+    box-shadow:
+      0 5px 16px #050e2c4d,
+      0 0 0 1px #8daefe63;
+  }
+  article.lit .tag:not(.pending, .done) {
+    box-shadow: 0 0 15px #70ebce1f;
+  }
+  article.lit .meta span:first-child {
+    color: var(--blue-text);
+  }
+  article.lit .more svg,
+  header button:hover svg {
+    transform: translateX(3px);
+  }
+  .metrics .panel,
+  aside .panel {
+    transition:
+      box-shadow 0.28s,
+      border-color 0.3s,
+      background-color 0.25s;
+  }
+  .metrics .panel.lit,
+  aside .panel.lit {
+    border-color: #6488c5;
+    box-shadow:
+      0 12px 34px #030b293d,
+      0 0 20px #5585ff1c;
+  }
+  .hero .highlight,
+  .primary {
+    isolation: isolate;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero .highlight::before,
+  .primary::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    background: linear-gradient(
+      112deg,
+      transparent 27%,
+      #fff1c780 50%,
+      transparent 73%
+    );
+    transform: translateX(-110%);
+  }
+  .hero .highlight:hover::before,
+  .primary:hover::before {
+    animation: glint 0.65s ease-out;
+  }
+  @keyframes glint {
+    to {
+      transform: translateX(110%);
+    }
+  }
+  .actions button:not(:active, :disabled, .link):hover,
+  .primary:not(:active, :disabled):hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 5px 14px #050c2f3d,
+      0 0 0 1px #a2c2ff36;
+  }
+  .hero button.highlight:hover,
+  .primary:hover {
+    box-shadow: 0 5px 24px #f3ca8045;
+  }
+  .actions button:hover svg {
+    transform: scale(1.08);
+  }
+  nav button:not(.selected):hover {
+    box-shadow: inset 2px 0 #90aff4;
+  }
+}

@@ -1,0 +1,306 @@
+// Review desk, administration and notification controls.
+const isReady = (p) => p.status === "READY";
+const closed = (p) => !!(p.collected || p.returned);
+const needsReview = (p) =>
+  !!(p.approval || (!closed(p) && !isReady(p)) || (p.issue && !p.resolution));
+function controls(p) {
+  const staff = state.user.role !== "student",
+    admin = state.user.role === "admin";
+  if (!staff) return "";
+  let html = "";
+  if (p.approval) {
+    if (admin && p.approval === "PENDING")
+      html += btn("review", "Review request", "flag", "primary", p.id);
+    if (p.guard === state.user.id && p.approval === "APPROVED")
+      html += btn("manual", "Confirm ID & handoff", "check", "primary", p.id);
+  } else if (!admin && isReady(p) && (!p.friend || p.accepted)) {
+    html += btn("override", "No phone", "users", "", p.id);
+  }
+  if (admin && !isReady(p) && !closed(p) && (!p.issue || p.resolution)) {
+    if (p.owner)
+      html += btn("release", "Clear for pickup", "check", "primary", p.id);
+    else html += btn("correct", "Assign student", "user-plus", "soft", p.id);
+    html += btn("return", "Return to courier", "", "", p.id);
+  }
+  return html;
+}
+function context(p) {
+  return (
+    (p.approval
+      ? `<p class="attention">Emergency pickup · ${esc(p.approval.toLowerCase())} · Until ${stamp(p.approval_until)}</p>`
+      : "") +
+    (p.status === "ESCALATED"
+      ? '<p class="attention">Unclaimed for 48 hours. Pickup paused for admin review.</p>'
+      : p.status === "HOLD"
+        ? '<p class="attention">Collection paused. Verify the recipient and resolve any open issue.</p>'
+        : p.returned
+          ? `<p>Returned to courier · ${stamp(p.returned)}</p>`
+          : "")
+  );
+}
+function adminBar() {
+  return `<div class="actions staff">${btn("nav", "Review queue (" + state.parcels.filter(needsReview).length + ")", "flag", "primary", "Review")}${btn("audit", "Audit log", "history")}${btn("users", "Accounts", "users")}${btn("pointForm", "Manage desks", "map-pin")}</div>`;
+}
+const checkBox = (name, title, required = false) =>
+  `<label class="check"><input type="checkbox" name="${name}" ${required ? "required" : ""}>${title}</label>`;
+const reason = () =>
+  input("Reason", "reason", "Add a short note for the audit log", 250);
+async function operations(a, p, id) {
+  const identity = () =>
+    lines([
+      ["Owner", p.ownerName || "Unassigned"],
+      ["Collector", p.friendName || p.ownerName],
+      ["Campus ID", p.friend || p.owner],
+      ["Shelf", p.shelf],
+    ]);
+  const idCheck = () =>
+    checkBox(
+      "checked",
+      "I matched the physical campus ID with the authorized collector.",
+      true,
+    );
+  switch (a) {
+    case "override":
+      show(
+        "Request emergency pickup",
+        info(p) +
+          identity() +
+          "<p>For a dead or missing phone. Keep the parcel at the desk until a separate admin approves. This request lasts up to 10 minutes.</p>" +
+          form(
+            a,
+            input("Re-enter collector ID", "student") + reason() + idCheck(),
+            "Send for approval",
+            id,
+          ),
+      );
+      break;
+    case "review":
+      show(
+        "Review emergency pickup",
+        info(p) +
+          identity() +
+          lines([
+            ["Requested by", p.guard],
+            ["Reason", p.reason],
+            ["Valid until", stamp(p.approval_until)],
+          ]) +
+          form(
+            "approve",
+            checkBox(
+              "reviewed",
+              "I verified the identity check and reason.",
+              true,
+            ),
+            "Approve request",
+            id,
+          ) +
+          btn("reject", "Reject request", "", "wide", id),
+      );
+      $("dialog form").payload = { override_id: p.override_id };
+      $("dialog [data-action=reject]").dataset.request = p.override_id;
+      break;
+    case "reject":
+      return change(
+        "reject",
+        {
+          id: p.id,
+          override_id: +$("dialog [data-action=reject]").dataset.request,
+        },
+        "Request rejected",
+      );
+    case "manual":
+      show(
+        "Final identity check",
+        info(p) +
+          identity() +
+          lines([["Reason", p.reason]]) +
+          form(a, idCheck(), "Confirm handoff", id),
+      );
+      $("dialog form").payload = {
+        override_id: p.override_id,
+        student: p.nominee,
+      };
+      break;
+    case "correct":
+      show(
+        "Assign recipient",
+        info(p) +
+          "<p>Previous authorizations will be cancelled. The parcel will stay on hold until cleared.</p>" +
+          form(a, studentInput() + reason(), "Review recipient", id),
+      );
+      break;
+    case "return":
+    case "release":
+      show(
+        a === "release"
+          ? "Clear for another 48 hours"
+          : "Return parcel to courier",
+        info(p) +
+          form(
+            a,
+            reason() +
+              checkBox(
+                "checked",
+                a === "release"
+                  ? "I checked the recipient and any courier or payment restrictions."
+                  : "I confirmed the physical return to the courier.",
+                true,
+              ),
+            a === "release" ? "Release hold" : "Record return",
+            id,
+          ),
+      );
+      break;
+    case "users": {
+      const result = await call("users");
+      show(
+        "Campus accounts",
+        btn("create", "Add account", "user-plus", "primary wide") +
+          result.users
+            .map(
+              (u) =>
+                `<div class="line"><span class="grow">${esc(u.name)}<small>${esc(u.id)} · ${esc(u.role)}</small></span>${u.id === state.user.id ? "You" : btn("toggle", u.enabled ? "Disable" : "Enable", "", "", u.id)}</div>`,
+            )
+            .join(""),
+      );
+      break;
+    }
+    case "create":
+      show(
+        "New campus account",
+        form(
+          a,
+          input("Name", "name") +
+            input("Campus ID", "student") +
+            select(
+              "Role",
+              "role",
+              ["student", "security", "admin"].map((r) => [r, r]),
+            ) +
+            (cfg.supabase
+              ? input("Verified email", "email", "", 160, "email")
+              : cfg.accounts.length
+                ? ""
+                : input(
+                    "Password (12+ characters)",
+                    "password",
+                    "",
+                    128,
+                    "password",
+                  )) +
+            '<label>Verified phone (optional)<input name="phone" pattern="[0-9]{7,15}" inputmode="numeric"></label>',
+          "Create account",
+        ),
+      );
+      break;
+    case "toggle":
+      show(
+        "Change access",
+        lines([["Campus ID", id]]) +
+          form(
+            a,
+            checkBox(
+              "confirmed",
+              "Change the sign-in access of this account",
+              true,
+            ),
+            "Confirm access change",
+          ),
+      );
+      $("dialog form").payload = { student: id };
+      break;
+    case "pointForm":
+      show(
+        "Collection desks",
+        lines(Object.entries(cfg.points)) +
+          form(
+            "point",
+            input("New or existing desk name", "point", "", 40) +
+              input("Directions", "description", "", 90),
+            "Save desk",
+          ),
+      );
+      break;
+    case "audit": {
+      const { logs } = await call("audit", id ? { before: +id } : {});
+      show(
+        "Audit log",
+        logs
+          .map(
+            (e) =>
+              `<div class="auditEntry"><small>${stamp(e.ts)} · ${esc(e.actor)} · ${e.pid ? "#" + e.pid : "System"}</small><strong>${esc(e.action)}</strong><p>${esc(e.detail)}</p></div>`,
+          )
+          .join("") +
+          (logs.length === 100
+            ? btn("audit", "Older records", "", "wide", logs.at(-1).id)
+            : "<p>End of log</p>"),
+      );
+      break;
+    }
+    case "push":
+      return setupPush();
+  }
+}
+
+let streamAbort,
+  streaming = false;
+async function updates() {
+  streamAbort?.abort();
+  const ctl = (streamAbort = new AbortController());
+  const key = token;
+  streaming = false;
+  while (key && key === token && !ctl.signal.aborted) {
+    try {
+      const res = await fetch("/api/stream", {
+        headers: { Authorization: key },
+        signal: ctl.signal,
+      });
+      if (!res.ok) throw Error("Reconnecting");
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let tail = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done || key !== token) break;
+        tail += value;
+        const parts = tail.split("\n\n");
+        tail = parts.pop();
+        for (const msg of parts)
+          if (msg.startsWith("data:")) {
+            streaming = true;
+            if (!document.hidden) await refresh(true);
+          }
+      }
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+    }
+    if (ctl.signal.aborted) return;
+    streaming = false;
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+}
+
+async function setupPush() {
+  if (!("Notification" in window) || !navigator.serviceWorker)
+    throw Error("Use a browser with notifications on HTTPS.");
+  if ((await Notification.requestPermission()) !== "granted")
+    throw Error("Notifications are disabled in this browser.");
+  const { vapidKey, ...config } = cfg.push;
+  const base = "https://www.gstatic.com/firebasejs/10.14.1/";
+  const [{ initializeApp, getApps }, { getMessaging, getToken }] =
+    await Promise.all([
+      import(base + "firebase-app.js"),
+      import(base + "firebase-messaging.js"),
+    ]);
+  const messaging = getMessaging(getApps()[0] || initializeApp(config));
+  const registration =
+    await navigator.serviceWorker.register("/push-worker.js");
+  await navigator.serviceWorker.ready;
+  const device = await getToken(messaging, {
+    vapidKey,
+    serviceWorkerRegistration: registration,
+  });
+  await call("subscribe", { device });
+  sessionStorage.device = device;
+  closeModal();
+  toast("Device notifications enabled");
+}
