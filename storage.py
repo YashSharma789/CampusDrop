@@ -61,7 +61,7 @@ def connect(path, setup=False):
     with engine(path).begin() as conn:
         db = Store(conn)
         if db.pg:
-            # Keep campus records outside Supabase's exposed public schema.
+            # Isolate application data in its own PostgreSQL schema.
             if setup:
                 conn.exec_driver_sql("CREATE SCHEMA IF NOT EXISTS " + PG_SCHEMA)
             conn.exec_driver_sql("SET LOCAL search_path TO " + PG_SCHEMA)

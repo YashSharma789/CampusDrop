@@ -13,8 +13,6 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import * as Browser from "expo-web-browser";
-import * as Crypto from "expo-crypto";
 import { SvgXml } from "react-native-svg";
 import { toByteArray } from "base64-js";
 
@@ -43,35 +41,6 @@ async function api(action, data, key) {
       status: r.status,
     });
   return j;
-}
-async function google(endpoint) {
-  const verifier = Array.from(await Crypto.getRandomBytesAsync(32), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-  const digest = await Crypto.digestStringAsync(
-    Crypto.CryptoDigestAlgorithm.SHA256,
-    verifier,
-    { encoding: Crypto.CryptoEncoding.BASE64 },
-  );
-  const challenge = digest
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
-  const callback = "campusdrop://auth";
-  const response = await Browser.openAuthSessionAsync(
-    endpoint +
-      "?provider=google&redirect_to=" +
-      encodeURIComponent(callback) +
-      "&code_challenge_method=s256&code_challenge=" +
-      challenge,
-    callback,
-  );
-  if (response.type !== "success") return;
-  const url = new URL(response.url);
-  const code = url.searchParams.get("code");
-  if (url.protocol !== "campusdrop:" || url.hostname !== "auth" || !code)
-    throw Error("Google sign-in was not completed.");
-  return { auth_code: code, code_verifier: verifier };
 }
 function Button({ title, onPress, secondary = false }) {
   return (
@@ -164,6 +133,8 @@ export default function App() {
   );
 }
 function Home() {
+  const [activating, setActivating] = useState(false),
+    [code, setCode] = useState("");
   const [cfg, config] = useState(),
     [key, session] = useState(""),
     [state, update] = useState(),
@@ -209,7 +180,14 @@ function Home() {
   }, []);
   async function login(data) {
     if (!data) return;
-    const k = (await api("login", data)).token;
+    const k = (
+      await api(
+        activating ? "signup" : "login",
+        activating ? { ...data, code } : data,
+      )
+    ).token;
+    setActivating(false);
+    setCode("");
     const view = await api("state", {}, k);
     if (view.user.role !== "student") {
       await api("logout", {}, k);
@@ -379,25 +357,45 @@ function Home() {
                 ))
             ) : (
               <>
+                <Field hint="Campus ID" value={id} set={user} />
+                {activating && (
+                  <>
+                    <Copy>
+                      Show your campus ID to an administrator for a 15-minute
+                      code.
+                    </Copy>
+                    <Field
+                      hint="Activation or reset code"
+                      value={code}
+                      set={setCode}
+                    />
+                  </>
+                )}
                 <Field
-                  hint={cfg.supabase ? "University email" : "Campus ID"}
-                  value={id}
-                  set={user}
+                  hint={
+                    activating ? "New password (12–128 characters)" : "Password"
+                  }
+                  secret
+                  value={password}
+                  set={pw}
                 />
-                <Field hint="Password" secret value={password} set={pw} />
                 <Button
-                  title="Sign in"
+                  title={activating ? "Activate and sign in" : "Sign in"}
                   onPress={() => run(() => login({ id, password }))}
                 />
-                {cfg.google && (
-                  <Button
-                    secondary
-                    title="Continue with Google"
-                    onPress={() =>
-                      run(async () => login(await google(cfg.google)))
-                    }
-                  />
-                )}
+                <Button
+                  secondary
+                  title={
+                    activating
+                      ? "Back to sign in"
+                      : "Activate account or reset password"
+                  }
+                  onPress={() => {
+                    setActivating(!activating);
+                    pw("");
+                    setCode("");
+                  }}
+                />
               </>
             )}
           </View>

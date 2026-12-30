@@ -4,8 +4,6 @@ cd /d "%~dp0"
 set "CAMPUS_MODE=demo"
 set "CAMPUS_DB="
 set "DATABASE_URL="
-set "FCM_ACCOUNT_JSON="
-set "FCM_WEB_JSON="
 if exist .venv\Scripts\python.exe goto deps
 where py >nul 2>nul
 if errorlevel 1 (

@@ -143,10 +143,11 @@ function signIn() {
   lastView = "";
   $("header").innerHTML = "";
   document.body.classList.remove("signed");
-  main.innerHTML = `<section class="login panel">${brand}<h2>Sign in</h2><p>${esc(cfg.university)}</p>${cfg.google ? btn("google", "Continue with Google", "", "wide soft") : ""}${cfg.accounts.length ? accountList() : `<form data-form="login">${input(cfg.supabase ? "University email" : "Campus ID", "id", "e.g. ST101", 160)}${input("Password", "password", "", 100, "password")}<button class="primary">Sign in</button></form>${cfg.supabase ? "" : btn("showSignUp", "Create new account", "user-plus", "wide soft")}`}</section>`;
+  main.innerHTML = `<section class="login panel">${brand}<h2>Sign in</h2><p>${esc(cfg.university)}</p>${cfg.accounts.length ? accountList() : `<form data-form="login">${input("Campus ID", "id", "e.g. ST101", 30)}${input("Password", "password", "", 128, "password")}<button class="primary">Sign in</button></form>${btn("showSignUp", "Activate account or reset password", "user-plus", "wide soft")}<p>New here? Show your campus ID at the desk for an activation code.</p>`}</section>`;
 }
 function signUp() {
-  main.innerHTML = `<section class="login panel">${brand}<h2>Create account</h2><p>${esc(cfg.university)}</p><form data-form="signup">${input("Campus ID", "id", "e.g. ST101", 30)}${input("Full name", "name", "e.g. Yash Sharma", 50)}${select("Role", "role", [["student", "Student"], ["security", "Security guard"], ["admin", "Admin"]])}${input("Password", "password", "At least 6 characters", 100, "password")}<button class="primary">Sign up</button></form>${btn("showSignIn", "Back to sign in", "", "wide soft")}</section>`;
+  main.innerHTML = `<section class="login panel">${brand}<h2>Set your password</h2><p>Use the one-time code from your campus administrator. It expires in 15 minutes.</p>
+ <form data-form="activate">${input("Campus ID", "id", "e.g. ST101", 30)}${input("Activation or reset code", "code", "Code from the desk", 64)}${input("New password", "password", "12–128 characters", 128, "password")}<button class="primary">Activate and sign in</button></form>${btn("showSignIn", "Back to sign in", "", "wide soft")}</section>`;
 }
 async function login(data) {
   const key = (await call("login", data)).token;
@@ -825,9 +826,7 @@ async function action(a, id) {
   const p = state?.parcels.find((p) => p.id == id);
   if (a.endsWith("Expected")) return expectedAction(a, id);
   switch (a) {
-    case "google":
-      return googleSignIn();
-      case "showSignUp":
+    case "showSignUp":
       return signUp();
     case "showSignIn":
       return signIn();
@@ -836,15 +835,10 @@ async function action(a, id) {
     case "account":
       return show(
         cfg.accounts.length ? "Switch demo role" : "Your account",
-        accountList() +
-          (cfg.push
-            ? btn("push", "Enable notifications", "bell", "wide")
-            : "") +
-          btn("logout", "Sign out", "log-out", "wide"),
+        accountList() + btn("logout", "Sign out", "log-out", "wide"),
       );
     case "logout":
-      await call("logout", { device: sessionStorage.device });
-      delete sessionStorage.device;
+      await call("logout");
       closeModal();
       return signIn();
     case "login":
@@ -1073,16 +1067,27 @@ document.onsubmit = async (e) => {
   try {
     if (f.dataset.id) d.id = +f.dataset.id;
     if (a == "login") return await login(d);
-    if (a == "signup") {
-      const key = (await call("signup", d)).token;
-      token = sessionStorage.keyCD = key;
+    if (a === "activate") {
+      token = sessionStorage.keyCD = (await call("activate", d)).token;
       page = "Overview";
       query = "";
       filter = "All";
-      closeModal();
       await refresh();
       updates();
-      return toast("Account created!");
+      return toast("Password set");
+    }
+    if ((a === "create" || a === "reset_code") && !cfg.accounts.length) {
+      d.checked = d.checked === "on";
+      const res = await call(a, d);
+      closeModal();
+      await refresh();
+      if (!res.code) return toast("Account created");
+      return show(
+        "One-time code",
+        lines([["Campus ID", res.student]]) +
+          `<label>Give only to the verified ID holder<input readonly value="${esc(res.code)}" onclick="this.select()"></label><p>Valid for 15 minutes. This code is shown only once. Choose Activate account on the sign-in page.</p>` +
+          btn("Close", "Done", "", "primary wide"),
+      );
     }
     if (a == "verify") return await verify(d.code.trim());
     if (d.checked) d.checked = d.checked === "on";
@@ -1168,40 +1173,8 @@ document.onsubmit = async (e) => {
     b.disabled = false;
   }
 };
-async function googleSignIn() {
-  if (!cfg.google) return;
-  const verifier = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-  const hash = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(verifier),
-  );
-  const challenge = btoa(String.fromCharCode(...new Uint8Array(hash)))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
-  sessionStorage.googleVerifier = verifier;
-  const url = new URL(cfg.google);
-  url.search = new URLSearchParams({
-    provider: "google",
-    redirect_to: location.origin + "/",
-    code_challenge: challenge,
-    code_challenge_method: "s256",
-  });
-  location.assign(url);
-}
 async function start() {
   cfg = await (await fetch("/api/config")).json();
-  const verifier = sessionStorage.googleVerifier;
-  if (verifier && cfg.google) {
-    delete sessionStorage.googleVerifier;
-    const code = new URLSearchParams(location.search).get("code");
-    history.replaceState(null, "", "/");
-    signIn();
-    if (!code) throw Error("Google sign-in cancelled. Try again.");
-    return login({ auth_code: code, code_verifier: verifier });
-  }
   if (token) {
     await refresh();
     updates();

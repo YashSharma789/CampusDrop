@@ -8,6 +8,6 @@
     "userInterfaceStyle": "dark",
     "android": { "package": "app.campusdrop.student" },
     "ios": { "bundleIdentifier": "app.campusdrop.student" },
-    "plugins": ["expo-web-browser"]
+    "plugins": []
   }
 }

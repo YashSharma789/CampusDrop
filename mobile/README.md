@@ -25,4 +25,4 @@ Open the app, select Yash and register a delivery. In the laptop browser at http
 
 ## Campus build
 
-Set EXPO_PUBLIC_CAMPUS_URL to the HTTPS API origin before building. Only this public address belongs in the mobile environment. Follow DEPLOY.md for sign-in configuration. Google needs a native build with the registered callback scheme. Expo Go is for testing sample accounts or password sign-in. Use npx expo run:android with Android Studio or npx expo run:ios on macOS with Xcode. Test app links and physical scanning before distribution. The included source does not contain signing credentials or store releases.
+Set EXPO_PUBLIC_CAMPUS_URL to the HTTPS API origin before building. Only this public address belongs in the mobile environment. Use Campus ID and password, or select Activate account and enter your one-time code from an administrator. Expo Go supports the sample demo on a matching SDK version. Build with npx expo run:android or npx expo run:ios on a Mac with Xcode. Test physical scanning before distribution. No signing credentials or store releases are included.

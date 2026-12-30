@@ -159,7 +159,7 @@ async function operations(a, p, id) {
           result.users
             .map(
               (u) =>
-                `<div class="line"><span class="grow">${esc(u.name)}<small>${esc(u.id)} · ${esc(u.role)}</small></span>${u.id === state.user.id ? "You" : btn("toggle", u.enabled ? "Disable" : "Enable", "", "", u.id)}</div>`,
+                `<div class="line"><span class="grow">${esc(u.name)}<small>${esc(u.id)} · ${esc(u.role)}</small></span>${u.id === state.user.id ? "You" : (!cfg.accounts.length && u.enabled && u.role !== "admin" ? btn("resetCode", "Reset", "", "soft", u.id) : "") + btn("toggle", u.enabled ? "Disable" : "Enable", "", "", u.id)}</div>`,
             )
             .join(""),
       );
@@ -177,21 +177,49 @@ async function operations(a, p, id) {
               "role",
               ["student", "security", "admin"].map((r) => [r, r]),
             ) +
-            (cfg.supabase
-              ? input("Verified email", "email", "", 160, "email")
-              : cfg.accounts.length
-                ? ""
-                : input(
-                    "Password (12+ characters)",
-                    "password",
-                    "",
-                    128,
-                    "password",
-                  )) +
+            (cfg.accounts.length
+              ? ""
+              : `<label>Verified email (optional)<input type="email" maxlength="160" name="email"></label><div id="credential"></div>` +
+                checkBox(
+                  "checked",
+                  "I verified the campus ID and assigned role",
+                  true,
+                )) +
             '<label>Verified phone (optional)<input name="phone" pattern="[0-9]{7,15}" inputmode="numeric"></label>',
           "Create account",
         ),
       );
+      if (!cfg.accounts.length) {
+        const role = $("dialog select[name=role]");
+        role.onchange = () =>
+          ($("#credential").innerHTML =
+            role.value === "student"
+              ? "<p>You’ll receive a code so the student can choose their own password.</p>"
+              : input(
+                  "Staff password",
+                  "password",
+                  "12–128 characters",
+                  128,
+                  "password",
+                ));
+        role.onchange();
+      }
+      break;
+    case "resetCode":
+      show(
+        "Issue a new code",
+        lines([["Campus ID", id]]) +
+          form(
+            "reset_code",
+            checkBox(
+              "checked",
+              "I verified this ID. Sign out the account and replace its password with a temporary code.",
+              true,
+            ),
+            "Issue code",
+          ),
+      );
+      $("dialog form").payload = { student: id };
       break;
     case "toggle":
       show(
@@ -237,8 +265,6 @@ async function operations(a, p, id) {
       );
       break;
     }
-    case "push":
-      return setupPush();
   }
 }
 
@@ -277,30 +303,4 @@ async function updates() {
     streaming = false;
     await new Promise((r) => setTimeout(r, 4000));
   }
-}
-
-async function setupPush() {
-  if (!("Notification" in window) || !navigator.serviceWorker)
-    throw Error("Use a browser with notifications on HTTPS.");
-  if ((await Notification.requestPermission()) !== "granted")
-    throw Error("Notifications are disabled in this browser.");
-  const { vapidKey, ...config } = cfg.push;
-  const base = "https://www.gstatic.com/firebasejs/10.14.1/";
-  const [{ initializeApp, getApps }, { getMessaging, getToken }] =
-    await Promise.all([
-      import(base + "firebase-app.js"),
-      import(base + "firebase-messaging.js"),
-    ]);
-  const messaging = getMessaging(getApps()[0] || initializeApp(config));
-  const registration =
-    await navigator.serviceWorker.register("/push-worker.js");
-  await navigator.serviceWorker.ready;
-  const device = await getToken(messaging, {
-    vapidKey,
-    serviceWorkerRegistration: registration,
-  });
-  await call("subscribe", { device });
-  sessionStorage.device = device;
-  closeModal();
-  toast("Device notifications enabled");
 }

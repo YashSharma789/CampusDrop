@@ -1531,3 +1531,10 @@ article .actions {
 #incomingResults {
   margin-top: 14px;
 }
+
+.login .wide {margin-top:14px}
+.login p {font-size:14px;line-height:1.55}
+.login form {margin-top:18px}
+.login {border-top:3px solid var(--action)}
+dialog .line:has([data-action=resetCode]) {flex-wrap:wrap;gap:8px}
+dialog .line:has([data-action=resetCode]) .grow {text-align:left;overflow-wrap:anywhere}

@@ -2,13 +2,30 @@
 
 A mobile-friendly parcel register for campus gates. Students choose who may collect a parcel. Desk staff verify a single-use pass, compare the physical campus ID and record the handoff.
 
-**Start with the Windows steps below and use the two-minute demo.** For a password-protected pilot, PostgreSQL, Supabase or Firebase, see [DEPLOY.md](DEPLOY.md).
+**Start with the Windows steps below and use the two-minute demo.** For a password-protected pilot, PostgreSQL or optional email, see [DEPLOY.md](DEPLOY.md).
 
 The gate confirms physical arrival. Staff record the name on the label, for example Amazon, Flipkart or the courier, and a unique tracking number. Unknown senders can be recorded as “Unknown”. CampusDrop has no shopping account access, delivery prediction, inbox reading or courier OTP requirement. Accept only parcels that the campus is permitted to hold and release.
 
+## Why switch from a group chat?
+
+A gate message can tell a student a parcel arrived. It cannot establish who currently has permission to collect it, withdraw a forwarded screenshot, or settle competing handoffs. CampusDrop ties every pickup to a parcel, a current collector and an accountable handoff. The guard can log an arrival even when the student never entered an order.
+
+## Test password mode on Windows
+
+Extract the ZIP to a writable folder. With Python 3.12 installed, double-click **Start-Campus-Accounts.bat**. On first launch choose a private password for **ADMIN**. Enter ADMIN and that password in the browser. This mode stores local accounts in campus-v2.db. Stop the server with Ctrl+C before switching to the separate sample demo launcher.
+
+## Activate a campus account
+
+1. Sign in as an administrator and open **Accounts → Add account**. Check the physical campus ID against the institution's records. Choose Student, enter the ID and name, and confirm the check. Use a verified contact address only with consent.
+2. Give the one-time code directly to the verified student. The student selects **Activate account or reset password** on the website or app, enters the campus ID and code, and creates a password. The code expires in 15 minutes. Each student can keep up to ten open expected deliveries.
+3. For lost passwords or expired codes, verify the ID again and use **Accounts → Reset**. This signs out the account and invalidates its unused QR passes. The new code is shown only once. Administrators recover access through the operator terminal described in DEPLOY.md.
+4. Staff accounts require an administrator or operator. Only approved staff should receive staff passwords. Existing staff accounts from older versions require manual review.
+
+For an unregistered recipient, security records an unknown recipient on hold. The administrator verifies the person, creates a student record, assigns the parcel and clears the hold. A student without a working phone can collect through the audited two-person approval flow. The guard must wait for confirmation. All handoffs require network access.
+
 ## Website and mobile app
 
-Use the browser for all roles. The [native Expo app](mobile/README.md) gives students an Android and iOS client for expected deliveries, friend pickup and QR passes. Both use the same server. See [deployment instructions](DEPLOY.md) for campus names, email domains and optional Google sign-in. Deploy separate instances for different universities.
+Use the browser for all roles. The [native Expo app](mobile/README.md) gives students an Android and iOS client for expected deliveries, friend pickup and QR passes. Both use the same server. See [deployment instructions](DEPLOY.md) for campus names, local accounts and optional email alerts. Deploy separate instances for different universities.
 
 ## Interface shortcuts
 
@@ -19,7 +36,7 @@ Use the browser for all roles. The [native Expo app](mobile/README.md) gives stu
 - Press / to search and Escape to clear the query. Change the status menu to show ready or delegated parcels.
 - Click a parcel card or its Details button for queue check-in, reservations and reports. Select a pickup point for a desk-specific view.
 - In demo mode, tap a friend's name to fill their ID. Check details before sending or go back to edit.
-- The QR decoder loads from the local server when scanning or uploading a pass. Only the optional Firebase push feature loads external scripts.
+- The QR decoder loads from the local server when scanning or uploading a pass. The scanner and fonts are bundled locally.
 
 ## Start on Windows
 
@@ -107,21 +124,23 @@ flowchart TD
     Student[Student dashboard] --> API[FastAPI and role checks]
     Guard[Gate scanner] --> API
     Admin[Admin review] --> API
-    API --> Auth[Local accounts or Supabase Auth]
+    API --> Auth[Campus ID and password]
     API --> Core[Parcel and authorization rules]
     Core --> DB[(SQLite or PostgreSQL)]
     Tick[Scheduled checks] --> DB
     DB --> Events[Activity and event stream]
-    DB --> Outbox[Optional Firebase push]
+    DB --> Outbox[Optional SMTP email]
 ~~~
 
 | Source | Responsibility |
 | --- | --- |
 | static/ | Responsive UI, animations, two themes, local fonts, QR decoding, service worker |
-| app.py | Authentication, scoped views, validation, handoff and audit transactions, scheduler and live updates |
+| app.py | API requests, role checks, scheduler and live dashboard updates |
+| accounts.py | Password hashing, sessions, one-time codes and first administrator |
+| parcels.py | Parcel locking, collection, audit records, expiry and escalation |
 | routes.py | REST routes calling the same handlers as the UI |
 | storage.py and schema.sql | SQLAlchemy Core, database schema, constraints and locks |
-| tasks.py | Optional Firebase notification delivery and retries |
+| tasks.py | Optional SMTP delivery and retries |
 | manage.py and migrate.py | Local account provisioning and v2 database transfer |
 
 A scan previews the collector. Confirmation locks the parcel in PostgreSQL or starts an immediate write transaction in SQLite. The server rechecks the collector, authorization, expiry, pass or approval, and parcel status. It records collection, invalidates other access and logs the action in the same transaction. A unique collection per parcel and a conditional READY update protect against competing requests.
@@ -130,6 +149,21 @@ Open [API docs](http://127.0.0.1:8000/docs) or [health](http://127.0.0.1:8000/he
 
 ## Verification
 
-Run `python -m unittest -v` with the virtual environment's Python. Tests use temporary SQLite databases. They cover privacy, role checks, expiry, revocation, simultaneous collection, reservations, reports, escalations, manual approval, audit records and REST access. Cloud requests use test doubles. See DEPLOY.md for PostgreSQL verification.
+Run `python -m unittest -v` with the virtual environment's Python. Tests use temporary SQLite databases. They cover privacy, role checks, expiry, revocation, simultaneous collection, reservations, reports, escalations, manual approval, audit records and REST access. Email delivery uses a test double. See DEPLOY.md for PostgreSQL verification.
 
 The browser needs a running server. Camera access requires browser permission and localhost or HTTPS. There is no offline handoff. Bundled jsQR, Lucide, Space Grotesk, IBM Plex Sans and IBM Plex Mono attribution is in licenses/. No Node build is required.
+
+
+## AI assistance disclosure
+
+OpenAI ChatGPT and Codex assisted with architecture, interface design, backend and mobile implementation, troubleshooting, automated tests and documentation. The submitted team should review the implementation, disclose any other tools it used and be ready to explain the code and trade-offs.
+
+## Stack and credits
+
+The web client uses HTML, CSS and JavaScript. The API uses FastAPI, Uvicorn, SQLAlchemy Core, psycopg, APScheduler and Python qrcode. PostgreSQL supports concurrent desks. SQLite supports local demos. The mobile client uses React, React Native, Expo, react-native-svg, react-native-safe-area-context, expo-status-bar and base64-js. Tests use unittest, HTTPX and optional Playwright. Optional label extraction uses Tesseract OCR. Bundled font, icon and jsQR notices are in licenses/. See requirements.txt and mobile/package-lock.json for dependencies.
+
+## Demo and technical Q&A
+
+For a three-minute recording show a student adding a delivery, the guard matching its arrival, the friend accepting an invitation and the guard scanning and confirming the handoff. Reuse the same QR to demonstrate rejection. Finish with the audit log. Use fictional accounts. Share a working deployment and test logins privately with judges. Never publish credentials in the repository.
+
+At higher load the full dashboard refreshes and single scheduler would be early bottlenecks. Paginate history, measure connection usage and move reminders to a dedicated worker before scaling horizontally. The in-process rate limits cover a single instance. A production pilot needs perimeter limits, operational review and verified recovery procedures.

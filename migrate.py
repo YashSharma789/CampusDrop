@@ -60,6 +60,7 @@ def migrate(source, url):
             db.run(
                 "UPDATE delegations SET status='REVOKED',ended=? WHERE ended IS NULL", t
             )
+            db.run("UPDATE users SET password=NULL WHERE password LIKE 'activate:%'")
             db.run("UPDATE notifications SET attempts=5 WHERE sent IS NULL")
             db.run(
                 "INSERT INTO audit_logs(ts,actor,action,detail) VALUES(?,'System','migration','Reissue passes and delegations after migration')",

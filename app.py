@@ -1,6 +1,6 @@
 """CampusDrop API. The parcel row is the serialization point for every handoff."""
 
-import os, time, secrets, hashlib, io, re, subprocess, shutil, base64, asyncio, httpx, threading
+import os, time, secrets, io, re, subprocess, shutil, base64, asyncio, threading
 from pathlib import Path
 from datetime import date
 from contextlib import asynccontextmanager
@@ -12,8 +12,32 @@ from sqlalchemy.exc import IntegrityError
 from apscheduler.schedulers.background import BackgroundScheduler
 from qrcode import make
 from qrcode.image.svg import SvgPathImage
+from parcels import (
+    now,
+    check,
+    audit,
+    event,
+    student,
+    register,
+    VIEW,
+    locked,
+    invalidate,
+    pause,
+    expire,
+    eligible,
+    handoff,
+)
 from storage import connect, schema
-from tasks import deliver, push_config
+from accounts import (
+    digest,
+    password,
+    bootstrap,
+    activate,
+    authenticate,
+    issue_code,
+    validate_password,
+)
+from tasks import deliver, mail_enabled
 
 ROOT = Path(__file__).resolve().parent
 if os.getenv("CAMPUS_MODE", "demo") not in ("demo", "campus"):
@@ -26,24 +50,13 @@ DB = (
     or os.getenv("CAMPUS_DB")
     or str(ROOT / ("demo-v2.db" if DEMO else "campus-v2.db"))
 )
-SUPA = os.getenv("SUPABASE_URL", "").rstrip("/") if not DEMO else ""
 CAMPUS_NAME = os.getenv("CAMPUS_NAME", "CampusDrop").strip()[:80]
-DOMAINS = {
-    d.strip().lower() for d in os.getenv("CAMPUS_DOMAINS", "").split(",") if d.strip()
-}
-GOOGLE = bool(SUPA and os.getenv("GOOGLE_LOGIN") == "true")
-if SUPA and not os.getenv("SUPABASE_PUBLISHABLE_KEY"):
-    raise RuntimeError("Missing Supabase publishable key")
 if DEMO and os.getenv("RENDER"):
     raise RuntimeError("Set CAMPUS_MODE=campus before hosting.")
 
 
 def transaction():
     return connect(DB)
-
-
-def digest(s):
-    return hashlib.sha256(s.encode()).hexdigest()
 
 
 POINTS = {
@@ -58,95 +71,6 @@ ACCOUNTS = [
     ("SEC01", "Ravi Das", "security"),
     ("ADM01", "Mira Singh", "admin"),
 ]
-
-
-def now():
-    return int(time.time())
-
-
-def check(ok, msg, status=400):
-    if not ok:
-        raise HTTPException(status, msg)
-
-
-def password(value, salt=None):
-    salt = salt or secrets.token_hex(16)
-    return (
-        salt
-        + ":"
-        + hashlib.pbkdf2_hmac("sha256", value.encode(), salt.encode(), 600000).hex()
-    )
-
-
-def audit(db, actor, action, detail, pid=None):
-    db.run(
-        "INSERT INTO audit_logs(pid,ts,actor,action,detail) VALUES(?,?,?,?,?)",
-        pid,
-        now(),
-        actor,
-        action,
-        detail,
-    )
-
-
-def event(db, pid, actor, msg, other=None, ts=None):
-    p = db.one("SELECT owner FROM parcels WHERE id=?", pid)
-    f = db.one("SELECT friend FROM delegations WHERE pid=? AND ended IS NULL", pid)
-    other = other or (f and f["friend"])
-    eid = db.add(
-        "INSERT INTO events(pid,ts,actor,msg,recipient,other) VALUES(?,?,?,?,?,?)",
-        pid,
-        ts or now(),
-        actor,
-        msg,
-        p["owner"],
-        other,
-    )
-    audit(db, actor, "parcel", msg, pid)
-    for target in {p["owner"], other}:
-        if target:
-            db.run("INSERT INTO notifications(uid,eid) VALUES(?,?)", target, eid)
-    if "escalated" in msg or "override requested" in msg or "issue reported" in msg:
-        db.run(
-            "INSERT INTO notifications(uid,eid) SELECT id,? FROM users WHERE role='admin' AND enabled=1 ON CONFLICT DO NOTHING",
-            eid,
-        )
-
-
-def student(db, uid):
-    u = db.one(
-        "SELECT id,name FROM users WHERE id=? AND role='student' AND enabled=1", uid
-    )
-    check(u, "Active student ID not found.")
-    return u
-
-
-def register(db, actor, owner, carrier, tracking, point, shelf, ts=None, hold=False):
-    check(db.one("SELECT 1 FROM pickup_points WHERE name=?", point), "Unknown point.")
-    if owner:
-        student(db, owner)
-    t = ts or now()
-    pid = db.add(
-        """INSERT INTO parcels(owner,carrier,tracking,point,shelf,arrived,deadline,status)
- VALUES(?,?,?,?,?,?,?,?)""",
-        owner,
-        carrier,
-        tracking,
-        point,
-        shelf,
-        t,
-        t + 172800,
-        "HOLD" if hold or not owner else "READY",
-    )
-    event(
-        db,
-        pid,
-        actor,
-        f"{carrier} parcel arrived at {point}"
-        + (" · Pending verification" if hold or not owner else ""),
-        ts=t,
-    )
-    return pid
 
 
 def init():
@@ -196,114 +120,8 @@ def init():
                         "Myntra parcel collected by Yash Sharma",
                         ts=now() - age + 7200,
                     )
-        elif (
-            not DEMO
-            and not db.one("SELECT id FROM users WHERE role='admin'")
-            and os.getenv("ADMIN_EMAIL")
-            and SUPA
-        ):
-            db.run(
-                "INSERT INTO users(id,name,email,role) VALUES('ADMIN','Campus administrator',?,'admin')",
-                os.environ["ADMIN_EMAIL"].strip().lower(),
-            )
-
-
-VIEW = """SELECT p.*,o.name AS "ownerName",d.id AS delegation,d.friend,d.expires,d.accepted_at AS accepted,
- f.name AS "friendName",c.collector,c.collected,c.method,v.name AS "collectorName",
- r.slot,q.queued,h.issue,h.author,h.resolution,h.id AS dispute,
- x.id AS override_id,x.status AS approval,x.expires AS approval_until,x.guard,x.reason,x.uid AS nominee
- FROM parcels p LEFT JOIN users o ON p.owner=o.id
- LEFT JOIN delegations d ON d.pid=p.id AND d.ended IS NULL
- LEFT JOIN users f ON f.id=d.friend LEFT JOIN collections c ON c.pid=p.id
- LEFT JOIN users v ON v.id=c.collector LEFT JOIN queue_entries q ON q.pid=p.id
- LEFT JOIN reservations r ON r.pid=p.id LEFT JOIN disputes h ON h.id=(SELECT max(id) FROM disputes WHERE pid=p.id)
- LEFT JOIN overrides x ON x.pid=p.id AND x.status IN ('PENDING','APPROVED')"""
-
-
-def locked(db, pid):
-    check(type(pid) == int, "Select a parcel.")
-    check(
-        db.one("SELECT id FROM parcels WHERE id=?" + db.lock, pid),
-        "Parcel not found.",
-        404,
-    )
-    return db.one(VIEW + " WHERE p.id=?", pid)
-
-
-def invalidate(db, pid, end=None):
-    db.run(
-        "UPDATE pickup_tokens SET revoked=? WHERE pid=? AND used IS NULL AND revoked IS NULL",
-        now(),
-        pid,
-    )
-    db.run(
-        "UPDATE overrides SET status='CANCELLED' WHERE pid=? AND status IN ('APPROVED','PENDING')",
-        pid,
-    )
-    db.run("DELETE FROM queue_entries WHERE pid=?", pid)
-    if end:
-        db.run(
-            "UPDATE delegations SET status=?,ended=? WHERE pid=? AND ended IS NULL",
-            end,
-            now(),
-            pid,
-        )
-
-
-def pause(db, pid, status):
-    invalidate(db, pid, "REVOKED")
-    db.run("DELETE FROM reservations WHERE pid=?", pid)
-    db.run("UPDATE parcels SET status=? WHERE id=?", status, pid)
-
-
-def expire(db):
-    t = now()
-    db.run("DELETE FROM queue_entries WHERE queued<=?", t - 1800)
-    db.run("DELETE FROM reservations WHERE slot<=?", t - 900)
-    for p in db.all(
-        """SELECT id,carrier,deadline,reminded,status FROM parcels WHERE
- (status='READY' AND (deadline<=? OR (reminded=0 AND arrived<=?)))
- OR id IN (SELECT pid FROM delegations WHERE ended IS NULL AND expires<=?)
- OR id IN (SELECT pid FROM overrides WHERE status IN ('PENDING','APPROVED') AND expires<=?)
- ORDER BY id""" + db.lock,
-        t,
-        t - 86400,
-        t,
-        t,
-    ):
-        pid = p["id"]
-        if db.one(
-            "SELECT id FROM delegations WHERE pid=? AND ended IS NULL AND expires<=?",
-            pid,
-            t,
-        ):
-            event(db, pid, "System", p["carrier"] + " friend authorization expired")
-            invalidate(db, pid, "EXPIRED")
-        if db.run(
-            "UPDATE overrides SET status='EXPIRED' WHERE pid=? AND status IN ('PENDING','APPROVED') AND expires<=?",
-            pid,
-            t,
-        ):
-            event(db, pid, "System", "Emergency request expired")
-        if p["status"] == "READY" and p["deadline"] <= t:
-            event(
-                db,
-                pid,
-                "System",
-                p["carrier"] + " parcel escalated after 48 hours. Admin review needed.",
-            )
-            pause(db, pid, "ESCALATED")
-        elif not p["reminded"] and db.run(
-            "UPDATE parcels SET reminded=1 WHERE id=? AND status='READY' AND arrived<=?",
-            pid,
-            t - 86400,
-        ):
-            event(
-                db,
-                pid,
-                "System",
-                p["carrier"] + " parcel has been waiting for 24 hours",
-            )
+        elif not DEMO:
+            bootstrap(db)
 
 
 def tick():
@@ -319,7 +137,7 @@ tick()
 async def lifespan(app):
     scheduler = BackgroundScheduler(timezone="UTC")
     scheduler.add_job(tick, "interval", seconds=15, max_instances=1, coalesce=True)
-    if push_config():
+    if not DEMO and mail_enabled():
         scheduler.add_job(deliver, "interval", seconds=15, args=[DB], max_instances=1)
     scheduler.start()
     try:
@@ -355,10 +173,7 @@ def config():
             accounts=demo_accounts(db),
             points=points(db),
             ocr=bool(shutil.which("tesseract")),
-            supabase=bool(SUPA),
             university=CAMPUS_NAME,
-            google=SUPA + "/auth/v1/authorize" if GOOGLE else None,
-            push=push_config(),
         )
 
 
@@ -385,111 +200,25 @@ def limit(key, n):
 @app.post("/api/auth/login")
 @app.post("/api/login")
 def login(data: dict, request: Request = None):
-    ident = str(data.get("id", "")).strip()
-    pw = str(data.get("password", ""))
     if request and not DEMO:
         limit(("login", request.client.host if request.client else "global"), 15)
-    if SUPA:
-        try:
-            if "auth_code" in data:
-                verifier = data.get("code_verifier", "")
-                auth_code = data["auth_code"]
-                check(
-                    GOOGLE
-                    and isinstance(verifier, str)
-                    and re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier)
-                    and isinstance(auth_code, str)
-                    and 0 < len(auth_code) < 1024,
-                    "Start Google sign-in again.",
-                    401,
-                )
-                grant = "pkce"
-                payload = {"auth_code": auth_code, "code_verifier": verifier}
-            else:
-                grant = "password"
-                payload = {"email": ident, "password": pw}
-            res = httpx.post(
-                SUPA + "/auth/v1/token?grant_type=" + grant,
-                headers={"apikey": os.environ["SUPABASE_PUBLISHABLE_KEY"]},
-                json=payload,
-                timeout=10,
-            )
-            check(res.is_success, "Invalid campus credentials.", 401)
-            profile = res.json()["user"]
-            check(
-                profile.get("email_confirmed_at"),
-                "Verify your campus email first.",
-                403,
-            )
-            ident = profile["email"].lower()
-            check(
-                not DOMAINS or ident.rpartition("@")[2] in DOMAINS,
-                "Use your university email address.",
-                403,
-            )
-        except httpx.HTTPError:
-            raise HTTPException(503, "Campus login service unavailable.")
     with transaction() as db:
-        u = db.one(
-            "SELECT * FROM users WHERE enabled=1 AND "
-            + ("email=?" if SUPA else "id=?"),
-            ident if SUPA else ident.upper(),
-        )
-        check(
-            u
-            and (
-                bool(SUPA)
-                or DEMO
-                or (
-                    u["password"]
-                    and secrets.compare_digest(
-                        u["password"], password(pw, u["password"].split(":")[0])
-                    )
-                )
-            ),
-            "Invalid credentials.",
-            401,
-        )
-        key = secrets.token_urlsafe(32)
-        db.run("DELETE FROM sessions WHERE until<=?", now())
-        db.run(
-            "INSERT INTO sessions VALUES(?,?,?)", digest(key), u["id"], now() + 28800
-        )
-        return dict(token=key)
+        return authenticate(db, data, DEMO)
+
 
 @app.post("/api/auth/signup")
 @app.post("/api/signup")
+@app.post("/api/activate")
 def signup(data: dict, request: Request = None):
-    check(not SUPA, "Use campus SSO to sign in.")
-    if request and not DEMO:
-        limit(("signup", request.client.host if request.client else "global"), 15)
-    uid = str(data.get("id", "")).strip().upper()
-    name = str(data.get("name", "")).strip()
-    role = str(data.get("role", "student")).strip().lower()
-    pw = str(data.get("password", ""))
-    check(re.fullmatch(r"[A-Z0-9_-]{2,30}", uid), "Campus ID must be 2–30 letters, digits, _ or -.")
-    check(0 < len(name) <= 50, "Enter your full name (1–50 characters).")
-    check(role in ("student", "security", "admin"), "Choose a valid role.")
-    check(len(pw) >= 6, "Password must be at least 6 characters.")
+    check(not DEMO, "Switch accounts in the demo.", 403)
+    if request:
+        limit(("activate", request.client.host if request.client else "global"), 10)
     with transaction() as db:
-        try:
-            db.run(
-                "INSERT INTO users(id,name,role,password) VALUES(?,?,?,?)",
-                uid,
-                name,
-                role,
-                password(pw),
-            )
-        except IntegrityError:
-            raise HTTPException(409, "Campus ID already exists. Sign in instead.")
-        audit(db, uid, "signup", uid + " · " + role)
-        key = secrets.token_urlsafe(32)
-        db.run("DELETE FROM sessions WHERE until<=?", now())
-        db.run(
-            "INSERT INTO sessions VALUES(?,?,?)", digest(key), uid, now() + 28800
+        return activate(
+            db, data, audit, not request or request.url.path != "/api/activate"
         )
-        return dict(token=key)
-        
+
+
 def demo_accounts(db):
     return (
         [
@@ -563,89 +292,6 @@ def state(db, u):
     )
 
 
-def eligible(p):
-    check(
-        p["status"] == "READY" and p["deadline"] > now(),
-        "Parcel unavailable. Refresh the register.",
-        409,
-    )
-    check(
-        not p["friend"] or (p["accepted"] and p["expires"] > now()),
-        "Friend authorization is pending or expired.",
-        409,
-    )
-    return p["friend"] or p["owner"]
-
-
-def handoff(db, u, p, data, token=None, override=None):
-    pid = p["id"]
-    who = eligible(p)
-    name = student(db, who)["name"]
-    check(
-        data.get("checked") is True
-        and data.get("student") == who
-        and data.get("id") == pid,
-        "Confirm the collector's physical campus ID.",
-    )
-    if override:
-        check(
-            db.run(
-                "UPDATE overrides SET status='USED' WHERE id=? AND pid=? AND guard=? AND uid=? AND status='APPROVED' AND expires>? AND reviewer<>guard",
-                override,
-                pid,
-                u["id"],
-                who,
-                now(),
-            )
-            == 1,
-            "No valid approval.",
-            409,
-        )
-    else:
-        check(
-            db.run(
-                "UPDATE pickup_tokens SET used=? WHERE id=? AND uid=? AND valid>? AND revoked IS NULL AND used IS NULL",
-                now(),
-                token,
-                who,
-                now(),
-            )
-            == 1,
-            "Pass is no longer valid.",
-            409,
-        )
-    method = "OVERRIDE" if override else "FRIEND" if p["friend"] else "SELF"
-    check(
-        db.run(
-            "UPDATE parcels SET status='COLLECTED' WHERE id=? AND status='READY' AND deadline>?",
-            pid,
-            now(),
-        )
-        == 1,
-        "Already collected or unavailable.",
-        409,
-    )
-    db.run(
-        "INSERT INTO collections VALUES(?,?,?,?,?,?,?)",
-        pid,
-        who,
-        u["id"],
-        now(),
-        method,
-        token,
-        override,
-    )
-    event(
-        db,
-        pid,
-        u["id"],
-        f"{p['carrier']} parcel collected by {name} ({who}) · {method.lower()}",
-    )
-    invalidate(db, pid, "USED")
-    db.run("DELETE FROM reservations WHERE pid=?", pid)
-    return {"collected": True}
-
-
 def execute(db, u, action, data, authorization):
     uid, role = u["id"], u["role"]
 
@@ -665,26 +311,12 @@ def execute(db, u, action, data, authorization):
 
     if action == "logout":
         db.run("DELETE FROM sessions WHERE token=?", digest(authorization))
-        if data.get("device"):
-            db.run(
-                "DELETE FROM devices WHERE uid=? AND token=?",
-                uid,
-                field("device", 4096),
-            )
         return {}
     if action == "state":
         return state(db, u)
     if action == "seen":
         db.run(
             "UPDATE users SET seen=(SELECT coalesce(max(id),0) FROM events) WHERE id=?",
-            uid,
-        )
-        return {}
-    if action == "subscribe":
-        check(push_config(), "Push is not configured.")
-        db.run(
-            "INSERT INTO devices VALUES(?,?) ON CONFLICT(token) DO UPDATE SET uid=excluded.uid",
-            field("device", 4096),
             uid,
         )
         return {}
@@ -714,6 +346,12 @@ def execute(db, u, action, data, authorization):
             )
         if action == "cancel_expected":
             return {}
+        check(
+            db.one("SELECT count(*) AS n FROM expected_parcels WHERE owner=?", uid)["n"]
+            < 10,
+            "You have 10 open notices. Remove an old notice first.",
+            409,
+        )
         carrier = field("carrier", 30)
         eta = optional("eta", 10)
         if eta:
@@ -807,7 +445,7 @@ def execute(db, u, action, data, authorization):
             db.run("DELETE FROM expected_parcels WHERE ref=?", match["ref"])
             audit(db, uid, "expected parcel received", owner, pid)
         return {"pid": pid}
-    if action in ("audit", "users", "create", "toggle", "point"):
+    if action in ("audit", "users", "create", "toggle", "point", "reset_code"):
         only("admin")
         if action == "audit":
             return {
@@ -834,6 +472,21 @@ def execute(db, u, action, data, authorization):
             audit(db, uid, action, pt)
             return {}
         target = field("student").upper()
+        if action == "reset_code":
+            check(
+                not DEMO and data.get("checked") is True,
+                "Verify the physical campus ID first.",
+            )
+            row = db.one(
+                "SELECT role FROM users WHERE id=? AND enabled=1" + db.lock, target
+            )
+            check(
+                row and row["role"] != "admin",
+                "Use the operator console for admin recovery.",
+                403,
+            )
+            audit(db, uid, "recovery code issued", target)
+            return issue_code(db, target)
         if action == "create":
             r = field("role")
             email = optional("email", 160)
@@ -844,9 +497,15 @@ def execute(db, u, action, data, authorization):
                 and re.fullmatch("[A-Z0-9_-]{2,30}", target),
                 "Invalid role or campus ID.",
             )
-            check(not SUPA or email and "@" in email, "Enter a verified campus email.")
-            pw = None if SUPA or DEMO else field("password", 128)
-            check(not pw or len(pw) >= 12, "Use at least 12 characters.")
+            check(
+                not email or re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+", email),
+                "Check the email address.",
+            )
+            if not DEMO:
+                check(data.get("checked") is True, "Confirm the campus ID first.")
+            pw = None if DEMO or r == "student" else data.get("password")
+            if not DEMO and r != "student":
+                validate_password(pw)
             db.run(
                 "INSERT INTO users(id,name,role,email,password,phone) VALUES(?,?,?,?,?,?)",
                 target,
@@ -857,6 +516,8 @@ def execute(db, u, action, data, authorization):
                 phone,
             )
             audit(db, uid, "create", target + " · " + r)
+            if not DEMO and r == "student":
+                return issue_code(db, target)
         else:
             check(target != uid, "Cannot disable your own account.")
             user = db.one("SELECT * FROM users WHERE id=?" + db.lock, target)
@@ -876,7 +537,10 @@ def execute(db, u, action, data, authorization):
                     if locked(db, row["id"])["friend"] == target:
                         invalidate(db, row["id"], "REVOKED")
                 db.run("DELETE FROM sessions WHERE uid=?", target)
-                db.run("DELETE FROM devices WHERE uid=?", target)
+                db.run(
+                    "UPDATE users SET password=NULL WHERE id=? AND password LIKE 'activate:%'",
+                    target,
+                )
                 db.run(
                     "UPDATE overrides SET status='CANCELLED' WHERE (guard=? OR reviewer=?) AND status IN ('PENDING','APPROVED')",
                     target,
@@ -1160,7 +824,14 @@ def api(action: str, data: dict, authorization: str = Header("")):
         with transaction() as db:
             u = session(db, authorization)
             actor = u["id"]
-            if action in ("verify", "collect", "manual", "lookup", "override"):
+            if action in (
+                "verify",
+                "collect",
+                "manual",
+                "lookup",
+                "override",
+                "expect",
+            ):
                 limit((actor, action), 60)
             if action not in ("state", "seen", "audit", "users"):
                 expire(db)

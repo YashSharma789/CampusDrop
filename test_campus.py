@@ -8,7 +8,7 @@ from fastapi import HTTPException
 folder = tempfile.TemporaryDirectory()
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("RENDER", None)
-os.environ.pop("FCM_ACCOUNT_JSON", None)
+os.environ.pop("INITIAL_ADMIN_PASSWORD", None)
 os.environ.update(CAMPUS_MODE="demo", CAMPUS_DB=os.path.join(folder.name, "init.db"))
 import app as server
 
@@ -120,10 +120,10 @@ class CampusTests(unittest.TestCase):
     def test_expiry(self):
         exp = self.invite()
         self.do(self.friend, "accept", delegation=self.did)
-        with patch.object(server, "now", return_value=exp - 10):
+        with patch("time.time", return_value=exp - 10):
             r = self.do(self.friend, "pass")
             self.assertEqual(r["valid"], exp)
-        with patch.object(server, "now", return_value=exp):
+        with patch("time.time", return_value=exp):
             self.reject(self.desk, "verify", code=r["code"])
             self.reject(self.friend, "pass")
             self.do(self.owner, "pass")
@@ -176,7 +176,7 @@ class CampusTests(unittest.TestCase):
         self.do(self.owner, "book", slot=t)
         self.do(self.owner, "join")
         self.assertEqual(self.do(self.owner, "state")["queues"]["Main Gate"], 1)
-        with patch.object(server, "now", return_value=server.now() + 1801):
+        with patch("time.time", return_value=server.now() + 1801):
             server.tick()
             self.assertEqual(self.do(self.owner, "state")["queues"]["Main Gate"], 0)
         self.do(self.owner, "book", slot=0)
@@ -262,7 +262,7 @@ class CampusTests(unittest.TestCase):
         )
         oid = self.request_override()
         self.do("ADM01", "approve", override_id=oid)
-        with patch.object(server, "now", return_value=server.now() + 601):
+        with patch("time.time", return_value=server.now() + 601):
             self.reject(
                 self.desk, "manual", override_id=oid, student=self.owner, checked=True
             )
@@ -270,7 +270,7 @@ class CampusTests(unittest.TestCase):
     def test_escalation_and_return(self):
         t = server.now()
         for delta in [86400, 172800]:
-            with patch.object(server, "now", return_value=t + delta):
+            with patch("time.time", return_value=t + delta):
                 server.tick()
                 server.tick()
         with server.transaction() as db:
@@ -341,103 +341,134 @@ class CampusTests(unittest.TestCase):
             else:
                 self.reject(self.owner, "book", id=pid, slot=t)
 
-    def test_google_login(self):
-        import httpx
-
-        with server.transaction() as db:
-            db.run(
-                "UPDATE users SET email=? WHERE id=?", "member@example.org", self.owner
-            )
-        with patch.multiple(
-            server,
-            SUPA="https://example.org",
-            GOOGLE=True,
-            DOMAINS={"example.org"},
-            DEMO=False,
-        ), patch.dict(os.environ, SUPABASE_PUBLISHABLE_KEY="test"), patch.object(
-            server.httpx, "post"
-        ) as mock:
-            data = {"auth_code": "one-use-code", "code_verifier": "x" * 64}
-            mock.return_value = httpx.Response(
-                200,
-                json={
-                    "user": {"email": "member@example.org", "email_confirmed_at": "yes"}
-                },
-            )
-            key = server.login(data)["token"]
-            self.assertEqual(server.api("state", {}, key)["user"]["id"], self.owner)
-            self.assertTrue(mock.call_args.args[0].endswith("grant_type=pkce"))
-            self.assertEqual(mock.call_args.kwargs["json"], data)
-            with self.assertRaises(HTTPException):
-                server.login({**data, "code_verifier": "short"})
-            for email in ["wrong@example.org", "member@outsider.org"]:
-                mock.return_value = httpx.Response(
-                    200, json={"user": {"email": email, "email_confirmed_at": "yes"}}
-                )
+    def test_privileged_registration_forbidden(self):
+        with patch.object(server, "DEMO", False):
+            for role in ["security", "admin", "student"]:
                 with self.assertRaises(HTTPException):
-                    server.login(data)
-            mock.return_value = httpx.Response(400, json={})
+                    server.signup(
+                        {
+                            "id": "UNVERIFIED",
+                            "role": role,
+                            "password": "example password",
+                        }
+                    )
+            self.reject(
+                self.owner,
+                "create",
+                student="A01",
+                role="admin",
+                name="A",
+                checked=True,
+                password="long passphrase",
+            )
+            self.reject("ADM01", "create", student="S701", role="student", name="B")
+            self.reject(
+                "ADM01",
+                "create",
+                student="SEC02",
+                role="security",
+                name="B",
+                checked=True,
+                password="short",
+            )
+
+    def test_activation_and_recovery(self):
+        with patch.object(server, "DEMO", False):
+            new = self.do(
+                "ADM01",
+                "create",
+                student="ST710",
+                name="Test",
+                role="student",
+                checked=True,
+            )
+            data = dict(
+                id="ST710", code=new["code"], password="long student passphrase"
+            )
+            with self.assertRaises(HTTPException):
+                server.signup(dict(data, role="admin"))
+            with self.assertRaises(HTTPException):
+                server.signup(dict(data, password="weak"))
+            with self.assertRaises(HTTPException):
+                server.signup(dict(data, id="ST101"))
+            with patch("time.time", return_value=server.now() + 901):
+                with self.assertRaises(HTTPException):
+                    server.signup(data)
+            key = server.signup(data)["token"]
+            self.assertEqual(server.api("state", {}, key)["user"]["role"], "student")
+            with self.assertRaises(HTTPException):
+                server.signup(data)
+            self.reject(self.desk, "reset_code", student="ST710", checked=True)
+            self.reject("ADM01", "reset_code", student="ADM01", checked=True)
+            reset = self.do("ADM01", "reset_code", student="ST710", checked=True)
+            with self.assertRaises(HTTPException):
+                server.api("state", {}, key)
             with self.assertRaises(HTTPException):
                 server.login(data)
+            server.signup(
+                dict(data, code=reset["code"], password="different passphrase")
+            )
+            with self.assertRaises(HTTPException):
+                server.login(data)
+            self.assertNotIn(reset["code"], str(self.do("ADM01", "audit")))
 
-    def test_supabase_account_mapping(self):
-        import httpx
+    def test_single_activation_winner(self):
+        with patch.object(server, "DEMO", False):
+            code = self.do(
+                "ADM01",
+                "create",
+                student="ST900",
+                name="Test",
+                role="student",
+                checked=True,
+            )["code"]
+
+            def activate(_):
+                try:
+                    return bool(
+                        server.signup(
+                            dict(id="ST900", password="a test passphrase", code=code)
+                        )
+                    )
+                except HTTPException:
+                    return False
+
+            with ThreadPoolExecutor(2) as pool:
+                self.assertEqual(sum(pool.map(activate, range(2))), 1)
+
+    def test_notice_cap(self):
+        for i in range(10):
+            self.do(self.owner, "expect", carrier="Shop", tracking="TRACK" + str(i))
+        self.reject(self.owner, "expect", carrier="Overflow")
+        ref = self.do(self.owner, "state")["expected"][0]["ref"]
+        self.do(self.owner, "expect", ref=ref, carrier="Edited")
+        self.assertEqual(len(self.do(self.owner, "state")["expected"]), 10)
+
+    def test_email_retry(self):
+        import tasks
 
         with server.transaction() as db:
             db.run(
-                "UPDATE users SET email=? WHERE id=?", "demo@example.org", self.owner
+                "UPDATE users SET email=? WHERE id=?", "test@example.org", self.owner
             )
-        with patch.object(server, "SUPA", "https://example.org"), patch.dict(
-            os.environ, SUPABASE_PUBLISHABLE_KEY="test"
-        ), patch.object(server.httpx, "post") as mock:
-            mock.return_value = httpx.Response(
-                200,
-                json={
-                    "user": {"email": "demo@example.org", "email_confirmed_at": "yes"}
-                },
-            )
-            key = server.login({"id": "demo@example.org", "password": "test"})["token"]
-            self.assertEqual(server.api("state", {}, key)["user"]["id"], self.owner)
-            mock.return_value = httpx.Response(
-                200, json={"user": {"email": "demo@example.org"}}
-            )
-            with self.assertRaises(HTTPException):
-                server.login({"id": "demo@example.org"})
-
-    def test_push_outbox(self):
-        import tasks
-        from unittest.mock import Mock
-
+        with patch.object(tasks, "mail_enabled", return_value=True), patch.object(
+            tasks, "send_mail", side_effect=OSError
+        ):
+            tasks.deliver(server.DB)
         with server.transaction() as db:
-            db.run("INSERT INTO devices VALUES(?,?)", "fake", self.owner)
-        with patch.object(
-            tasks, "push_config", return_value={"id": "sample"}
-        ), patch.object(
-            tasks,
-            "credentials",
-            return_value=Mock(valid=True, token="x", project_id="test"),
-        ), patch.object(
-            tasks.httpx, "post", return_value=Mock(status_code=200, is_success=True)
+            self.assertTrue(
+                db.one("SELECT id FROM notifications WHERE attempts=1 AND sent IS NULL")
+            )
+            db.run("UPDATE notifications SET next_try=0")
+        with patch.object(tasks, "mail_enabled", return_value=True), patch.object(
+            tasks, "send_mail"
         ) as send:
             tasks.deliver(server.DB)
             self.assertTrue(send.called)
-            n = send.call_count
-            tasks.deliver(server.DB)
-            self.assertEqual(send.call_count, n)
-
-    def test_public_push_settings(self):
-        import json
-
-        web = {
-            k: "public"
-            for k in ("apiKey", "projectId", "messagingSenderId", "appId", "vapidKey")
-        }
-        with patch.dict(
-            os.environ,
-            FCM_ACCOUNT_JSON="secret",
-            FCM_WEB_JSON=json.dumps({**web, "private_key": "secret"}),
-        ):
-            self.assertEqual(server.config()["push"], web)
+        with server.transaction() as db:
+            self.assertTrue(
+                db.one("SELECT id FROM notifications WHERE sent IS NOT NULL")
+            )
 
     def test_rest_api(self):
         from fastapi.testclient import TestClient

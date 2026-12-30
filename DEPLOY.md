@@ -1,78 +1,50 @@
-# CampusDrop setup and deployment
+# Standalone deployment
 
-For a local showcase, follow README.md. The Windows launcher always starts a demo on loopback. Everyone with demo access can switch roles. Use synthetic data and keep that server private.
+CampusDrop serves one institution per installation. Use a private PostgreSQL database for each institution and HTTPS for every hosted client. The website and Expo app use the same API. The sample account switcher is for the private demo only.
 
-## Choose a configuration
+## Local PostgreSQL with Docker Compose
 
-| Use | Identity | Storage |
-| --- | --- | --- |
-| Local demo | Sample accounts | demo-v2.db |
-| Private local test | IDs and passwords set by an administrator | campus-v2.db |
-| Docker Compose | IDs and passwords set by an administrator | PostgreSQL volume |
-| Hosted pilot | Approved accounts with verified Supabase email and password | PostgreSQL, including Supabase Postgres |
-
-The server reads environment variables at startup. Set them in the shell or hosting provider. Python does not load a .env file automatically. Run one app process with one worker because its scheduler runs in the application. It checks for due work every 15 seconds and catches up on startup. A sleeping host will delay notifications. A collection request checks its own deadline even if a job has yet to run.
-
-| Variable | Meaning |
-| --- | --- |
-| CAMPUS_MODE | Set to campus for every non-demo instance. |
-| CAMPUS_DB | Optional SQLite file path. Keep demo and campus databases separate. |
-| DATABASE_URL | PostgreSQL URI. Takes precedence over CAMPUS_DB. Set CAMPUS_MODE explicitly. |
-| SUPABASE_URL | Supabase project URL for verified email and password authentication. Leave unset for local passwords. |
-| SUPABASE_PUBLISHABLE_KEY | Required alongside SUPABASE_URL. Use the project's publishable key. |
-| ADMIN_EMAIL | First verified Supabase administrator's email, provisioned on startup only when no admin exists. |
-| FCM_ACCOUNT_JSON | Optional service account JSON string kept exclusively on the server. |
-| FCM_WEB_JSON | Optional Firebase web configuration JSON string with a public vapidKey. |
-| PORT | Container HTTP port. Default is 8000. |
-
-## Docker Compose with local passwords
-
-From the extracted folder containing compose.yaml, set PG_PASSWORD in the shell to a fresh, long random alphanumeric password. Compose interpolates it into a PostgreSQL URL. Use a password manager or a private shell environment and keep it out of version control.
+Set PG_PASSWORD in your terminal to a long random alphanumeric value for the local database. Compose embeds it in a URL. Do not commit it. Run these commands from the extracted folder.
 
 ~~~sh
 docker compose up --build -d
-docker compose exec web python manage.py admin ADMIN1 "Desk Admin"
+docker compose exec web python manage.py admin ADMIN1 "Desk Administrator"
 ~~~
 
-Wait for the web service to become ready before running manage.py. Enter a unique password of at least 12 characters twice. Open http://127.0.0.1:8000 and sign in as ADMIN1. Use Accounts to create two students and a guard, then sign in as the guard to register a parcel. The container includes English Tesseract for optional label reading. Use `docker compose down` to stop services and keep the database volume.
+Wait for startup before the second command. Enter a unique password twice when prompted. Sign in at http://127.0.0.1:8000 with ADMIN1. Under Accounts, add a security guard and two students. Use synthetic data. Stop with docker compose down to retain the database volume.
 
-## Hosted setup with Supabase and Render
+## Hosting
 
-1. Create a private PostgreSQL database and a dedicated database user. It needs rights to create the campusdrop schema and its objects, or ownership of a precreated campusdrop schema. Keep this schema outside any public data API. Use the provider's TLS connection URI, URL-encoding special characters in the password. The same project can supply Supabase Auth and PostgreSQL.
-2. Enable email and password sign-in with verification in Supabase. Create the initial administrator in Auth and confirm that the account controls its email. Use a trusted administrator's verified address for ADMIN_EMAIL. Use a fresh database for this setup.
-3. Point a Render Blueprint at a repository whose root contains this folder's contents, including Dockerfile and render.yaml. Supply the four prompted values for the database, Supabase URL, publishable key and admin email. The template specifies one free web service and manual deployments. Select always-on hosting if reminders must run on schedule. No hosted service or credentials are bundled.
-4. Check /health over HTTPS. On /api/config, accounts should be empty and supabase true. Sign in with the verified admin email. Provision matching student and security emails in Accounts and in Supabase Auth. Only enabled users with matching verified addresses can sign in. Creating a CampusDrop account does not send an Auth invitation. This setup uses email and password without institutional SSO. Remove ADMIN_EMAIL from the runtime configuration once bootstrapped.
-5. Confirm that real account suspension, recovery and email changes follow campus policy. Sessions last up to eight hours. Disable a departed user's local account promptly. Test using synthetic records before any pilot.
+1. Provision PostgreSQL in the same region as the web server when possible. Use a private connection or a provider-approved TLS URL and a dedicated database user. Keep the URL and passwords in hosting secrets.
+2. Deploy this folder as the repository root. Dockerfile starts serve.py. Leave any Docker command override blank. The included render.yaml targets a free web service with manual deployment. Check plan limits before a pilot. Sleep can delay scheduled notifications.
+3. Set the environment variables below. For a fresh empty database the application creates its schema on startup. Run one web instance and one worker to avoid duplicate schedulers. Keep streaming enabled at the reverse proxy.
+4. Check /health for {"ok":true}. A setup notice or awaiting_database means storage is missing. Confirm /api/config returns an empty accounts list. Sign in as ADMIN with the initial password, then remove INITIAL_ADMIN_PASSWORD from the host and redeploy. Sign in again to verify persistence. A web host without a shell can use this bootstrap option.
+5. Verify student activation, password recovery, held parcels, friend pickup and pass reuse with synthetic records before inviting users. Configure campus-approved contact, privacy, backup and incident procedures. Keep request bodies and authorization headers out of logs. Check kiosk sign-out, browser camera permissions and real phone scanning.
 
-For another hosting provider, build Dockerfile with the same variables. Keep HTTPS and streaming responses enabled at the reverse proxy. The container requires DATABASE_URL. For a manual deployment, run `python -m uvicorn app:app --host 0.0.0.0 --port 8000 --workers 1` behind the proxy with campus mode configured.
+| Variable | Purpose |
+| --- | --- |
+| CAMPUS_MODE | Set campus on hosted systems. |
+| DATABASE_URL | PostgreSQL URI, including percent-encoded credentials. Required for the container. |
+| INITIAL_ADMIN_PASSWORD | One-time secret for ADMIN on a new database. Use a random password of 12–128 characters. Ignored when an admin already exists. |
+| CAMPUS_NAME | Display name for this installation. |
+| CAMPUS_SCHEMA_READY | Set true only after applying the schema and mode row separately. |
+| CAMPUS_DB | Local SQLite path when DATABASE_URL is absent. Keep demo and campus files separate. |
+| SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM | Optional STARTTLS email settings. Default port 587. Leave unset to use the in-app activity feed alone. |
 
-## Optional notifications
+The application reads real environment variables. It does not load a dotenv file. A manually managed server can run python -m uvicorn app:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log behind an HTTPS proxy.
 
-In-app activity and the bell work without third-party credentials. To enable web push, configure Firebase Cloud Messaging HTTP v1 and its web push key pair. Store the service account JSON in the host's secret store as FCM_ACCOUNT_JSON. Set FCM_WEB_JSON to the web app's public configuration with apiKey, projectId, messagingSenderId, appId and the public vapidKey. The browser can read these fields. Keep the private VAPID key and service credentials out of the web config.
+## Existing installations
 
-Restart and opt in through the account menu on an HTTPS origin. The browser loads the Firebase modules from www.gstatic.com on opt-in. Test a student arrival from a different browser and check delivery with the app in the background. Messages use generic text. The server retries failed deliveries up to five total attempts. Delivery is best effort. In-app records remain authoritative. SMS and email delivery are outside this build.
+Back up and test on an isolated copy first. Switching database providers requires a real data transfer. Changing the connection URL alone starts the app against the new database. Use a PostgreSQL backup and restore for PostgreSQL transfers. The supplied migrate.py is only for a stopped v2 SQLite source and empty PostgreSQL destination with matching CAMPUS_MODE. Run python migrate.py campus-v2.db before starting the destination. Reissue active passes, codes and delegations afterwards.
 
-## Storage and migration
+Review all existing student IDs and privileged roles against the campus roster, particularly accounts created under open registration. Existing roles and passwords are retained. Disable unauthorized identities, review their activity and invalidate old sessions before allowing traffic. An earlier externally authenticated account with no local password must be enrolled again. From a trusted operator terminal with the correct database environment, run python manage.py reset ADMIN to set an existing administrator's local password. This command only affects the named enabled account and revokes its sessions and QR passes. Existing passwords are not automatically strengthened. Verify ownership before resetting any account.
 
-Older demo.db and campus.db files remain untouched. This release starts new v2 databases. There is no automatic v1 import. Keep older data backed up separately.
+Remove outdated provider variables from the target environment. When replacing an older checkout, remove static/push-worker.js and use the new mobile lockfile. No external authentication provider is required.
 
-To move an existing **v2** SQLite instance to an empty PostgreSQL destination, stop all writers, back up the source and destination, and set DATABASE_URL and the matching CAMPUS_MODE in a private terminal. Before starting the new server, run `python migrate.py campus-v2.db` with the project environment. Use the actual source path. A populated destination is refused. The copy keeps users, parcels, history, disputes and reservations. It ends active authorizations, cancels pending approvals, revokes active passes and suppresses old unsent pushes. Sessions, device registrations and walk-in check-ins are omitted. Sign in again and renew access. Check record counts, sign-in and a test registration before switching traffic. Retain the stopped source for rollback. Keep the same authentication method during migration.
+For least privilege, an operator can first initialize the private campusdrop schema using schema.sql with AUTO_ID replaced by SERIAL, set search_path to campusdrop before executing it and insert (1,'campus') into instance. Give the runtime login schema and sequence usage, read access, insert-only writes to audit_logs, events and collections, insert/update permission on users, pickup_points, parcels, delegations, pickup_tokens, overrides, disputes and notifications, plus insert/update/delete on sessions, queue_entries, reservations and expected_parcels. Set CAMPUS_SCHEMA_READY=true. Keep schema changes with the database administrator.
 
-## Repeatable verification
+## Notifications and testing
 
-- Run `python -m unittest -v` in the project environment. To exercise PostgreSQL, set PG_TEST_URL to a disposable database URI before running the suite and then run `python pg_migration_check.py`. The checks create unique schemas. Discard the isolated database afterwards.
-- For optional browser tests, install Playwright in the same Python environment with `python -m pip install playwright` and `python -m playwright install chromium`. Run `python browser_check.py`. This starts temporary demo servers and uses synthetic data. CHROMIUM_PATH can specify an existing Chromium executable.
-- Test physical camera scanning on the actual guard device. Run one concurrent collection attempt, a revoked authorization, a disputed parcel, an expired approval and a return before opening a desk. Confirm the collector's physical ID and tracking label for every handoff. Stop if the network is unavailable.
-- Before accepting real records, obtain campus approval, review account provisioning and data retention, restrict database and log access, test backups and restores, configure perimeter rate and upload limits, and arrange monitoring and incident response. Check campus policy for COD, lost IDs and courier returns. Review security and load limits before scaling. Run cloud sign-in and push tests with your actual provider configuration.
+The bell and live dashboard work without email. Optional SMTP sends generic update messages for events less than one day old, with up to five attempts. Configure a provider that supports your host's outbound network. Test with an inbox you control. Sending is best effort. The in-app record remains available.
 
-## University configuration and Google sign-in
-
-Use one hostname, backend, private database and Supabase Auth project per institution. Each installation has its own approved users and pickup locations. Do not share an installation across unrelated institutions. Set CAMPUS_NAME to the institution's display name. Optionally set CAMPUS_DOMAINS to an exact comma-separated allowlist such as example.edu,students.example.edu. Include the administrator's domain. If omitted, verified emails still need an enabled local account.
-
-For Google, create an OAuth web client in Google Cloud, using the callback shown by Supabase Auth for Google. Enable Google in Supabase Auth with that client ID and secret. Keep the secret in Supabase. Set the site's HTTPS origin as the Site URL. Add the exact website URL ending in / and campusdrop://auth to allowed redirects. Set GOOGLE_LOGIN=true on the server and restart. Both email/password and Google use verified email matching. Provision an enabled CampusDrop account for each verified address. Test a first-time Google identity and a rejected address before rollout.
-
-The web and native clients generate a random PKCE verifier for each attempt. Supabase returns a short-lived authorization code. Only the server exchanges it with the verifier and issues the CampusDrop session. Keep query strings out of access logs. Use a campus-specific native scheme and application ID before distributing multiple independent campus builds. Update both the app configuration and the redirect in App.js together.
-
-## Pre-provisioned PostgreSQL
-
-Set CAMPUS_SCHEMA_READY=true only after installing schema.sql (replace AUTO_ID with SERIAL in PostgreSQL) in the private campusdrop schema and inserting the campus mode row in instance. This skips DDL at startup and checks the mode before writing. Use a dedicated database login with schema USAGE, SELECT on instance, data access on application tables and sequence USAGE. Keep schema ownership and migrations separate. Leave this variable unset for a new local database.
+Run python -m unittest -v with the project interpreter. To exercise PostgreSQL, set PG_TEST_URL to a disposable database before running the suite and python pg_migration_check.py. These tests create isolated schemas. Discard the test database afterwards. For browser checks, install Playwright in the same environment, run python -m playwright install chromium and python browser_check.py.

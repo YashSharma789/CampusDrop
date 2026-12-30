@@ -14,8 +14,15 @@ def run(browser, workflow):
         env = dict(
             os.environ, CAMPUS_MODE="demo", CAMPUS_DB=str(Path(folder) / "test.db")
         )
-        for name in ("DATABASE_URL", "RENDER", "FCM_ACCOUNT_JSON", "FCM_WEB_JSON"):
+        for name in ("DATABASE_URL", "RENDER"):
             env.pop(name, None)
+        if workflow is campus_access:
+            env.update(
+                CAMPUS_MODE="campus",
+                INITIAL_ADMIN_PASSWORD="Demo administrator only",
+                SMTP_HOST="",
+                CAMPUS_SCHEMA_READY="false",
+            )
         server = subprocess.Popen(
             [
                 sys.executable,
@@ -56,6 +63,52 @@ def run(browser, workflow):
         finally:
             server.terminate()
             server.wait(timeout=10)
+
+
+def campus_access(p, qr):
+    def act(a):
+        p.locator('[data-action="' + a + '"]').first.click()
+
+    def fill(k, v):
+        p.locator("form [name=" + k + "]").first.fill(v)
+
+    def submit():
+        p.locator("form button[type=submit],form button.primary").first.click()
+
+    def logout():
+        act("account")
+        act("logout")
+        p.locator("form[data-form=login]").wait_for()
+
+    fill("id", "ADMIN")
+    fill("password", "Demo administrator only")
+    submit()
+    act("users")
+    act("create")
+    fill("student", "ST900")
+    fill("name", "Test Student")
+    p.locator("dialog input[name=checked]").check()
+    submit()
+    code = p.locator("dialog input[readonly]").input_value()
+    act("Close")
+    logout()
+    p.set_viewport_size({"width": 390, "height": 844})
+    act("showSignUp")
+    assert p.locator("select[name=role]").count() == 0
+    fill("id", "ST900")
+    fill("code", code)
+    fill("password", "Example student only")
+    submit()
+    act("addExpected")
+    fill("carrier", "Demo courier")
+    submit()
+    p.locator(".incomingRow").first.wait_for()
+    logout()
+    fill("id", "ST900")
+    fill("password", "Example student only")
+    submit()
+    p.locator(".incomingRow").first.wait_for()
+    print("Campus access passed")
 
 
 def expected(p, qr):
@@ -287,6 +340,7 @@ if __name__ == "__main__":
     with sync_playwright() as w:
         browser = w.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
         try:
+            run(browser, campus_access)
             run(browser, expected)
             run(browser, delegation)
             run(browser, review)

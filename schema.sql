@@ -19,7 +19,6 @@ CREATE TABLE IF NOT EXISTS reservations(pid INTEGER PRIMARY KEY REFERENCES parce
 CREATE TABLE IF NOT EXISTS events(id AUTO_ID PRIMARY KEY,pid INTEGER REFERENCES parcels(id),ts BIGINT,actor TEXT,msg TEXT,recipient TEXT,other TEXT);
 CREATE TABLE IF NOT EXISTS audit_logs(id AUTO_ID PRIMARY KEY,pid INTEGER REFERENCES parcels(id),ts BIGINT,actor TEXT,action TEXT,detail TEXT);
 CREATE TABLE IF NOT EXISTS notifications(id AUTO_ID PRIMARY KEY,uid TEXT REFERENCES users(id),eid INTEGER REFERENCES events(id),attempts INTEGER DEFAULT 0,next_try BIGINT DEFAULT 0,sent BIGINT,UNIQUE(uid,eid));
-CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY,uid TEXT REFERENCES users(id));
 CREATE INDEX IF NOT EXISTS token_pid ON pickup_tokens(pid);
 CREATE INDEX IF NOT EXISTS due ON parcels(status,deadline);
 CREATE INDEX IF NOT EXISTS notify_uid ON notifications(uid,eid);
