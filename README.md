@@ -1,8 +1,33 @@
 # CampusDrop
 
-A mobile-friendly parcel register for campus gates. Students choose who may collect a parcel. Desk staff verify a single-use pass, compare the physical campus ID and record the handoff.
+**Dev Duel · Beyond the Group Chat**
 
-**Start with the Windows steps below and use the two-minute demo.** For a password-protected pilot, PostgreSQL or optional email, see [DEPLOY.md](DEPLOY.md).
+[Open CampusDrop on Render](https://campusdrop-portal.onrender.com/) · [Local setup](#local-setup) · [Two-minute walkthrough](#two-minute-demo) · [Architecture](#how-the-project-fits-together) · [Verification](#verification)
+
+When a student is in class, a friend can collect a parcel without borrowing the student's password or delivery OTP. The student names a friend and sets a deadline. The friend accepts, then presents a single-use QR pass and a physical campus ID at the gate. The owner can revoke permission until the handoff is confirmed.
+
+## Try the pickup workflow
+
+| Environment | How to start |
+| --- | --- |
+| [Live deployment](https://campusdrop-portal.onrender.com/) | Use an issued campus ID and password. First-time students need a one-time activation code from an administrator. |
+| [Local demo](#local-setup) | Run the app with sample data and switch roles from the avatar menu. No activation code or external database is needed. |
+
+**Try revoking a pass after the guard scans it.** Follow the [walkthrough](#two-minute-demo) and pause before the guard confirms. Revoke the invitation as the owner, then return to the guard and confirm. The server checks permission again and rejects the handoff. A successful scan alone cannot release a parcel.
+
+## Backend and data
+
+CampusDrop runs its own Python backend on Render. FastAPI handles authentication, role checks, parcel intake and pickup authorization. SQLAlchemy Core and psycopg connect the API to Render PostgreSQL. The browser and Expo app use the same API. The default local demo uses SQLite.
+
+## Stack and credits
+
+The web client uses HTML, CSS and JavaScript. The API uses FastAPI, Uvicorn, SQLAlchemy Core, psycopg, APScheduler and Python qrcode. PostgreSQL supports concurrent desks. SQLite supports local demos. The mobile client uses React, React Native, Expo, react-native-svg, react-native-safe-area-context, expo-status-bar and base64-js. Tests use unittest, HTTPX and optional Playwright. Optional label extraction uses Tesseract OCR. Bundled font, icon and jsQR notices are in licenses/. See requirements.txt and mobile/package-lock.json for dependencies.
+
+## AI assistance disclosure
+
+OpenAI ChatGPT and Codex assisted with architecture, interface design, backend and mobile implementation, troubleshooting, automated tests and documentation.
+
+## Recording arrivals
 
 The gate confirms physical arrival. Staff record the name on the label, for example Amazon, Flipkart or the courier, and a unique tracking number. Unknown senders can be recorded as “Unknown”. CampusDrop has no shopping account access, delivery prediction, inbox reading or courier OTP requirement. Accept only parcels that the campus is permitted to hold and release.
 
@@ -38,7 +63,9 @@ Use the browser for all roles. The [native Expo app](mobile/README.md) gives stu
 - In demo mode, tap a friend's name to fill their ID. Check details before sending or go back to edit.
 - The QR decoder loads from the local server when scanning or uploading a pass. The scanner and fonts are bundled locally.
 
-## Start on Windows
+## Local setup
+
+### Windows
 
 1. Install Python 3.12 with the Python launcher and pip. Extract the entire ZIP to a writable folder.
 2. Double-click **Start-CampusDrop.bat**. Allow internet access for the first dependency install. Keep the terminal open. The browser should open at http://127.0.0.1:8000.
@@ -53,7 +80,9 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe app.py
 ~~~
 
-For macOS or Linux with Python 3.11+ and venv installed, use the following commands.
+### macOS and Linux
+
+With Python 3.11+ and venv installed, use the following commands.
 
 ~~~sh
 python3 -m venv .venv
@@ -154,16 +183,8 @@ Run `python -m unittest -v` with the virtual environment's Python. Tests use tem
 The browser needs a running server. Camera access requires browser permission and localhost or HTTPS. There is no offline handoff. Bundled jsQR, Lucide, Space Grotesk, IBM Plex Sans and IBM Plex Mono attribution is in licenses/. No Node build is required.
 
 
-## AI assistance disclosure
+## Deployment and limitations
 
-OpenAI ChatGPT and Codex assisted with architecture, interface design, backend and mobile implementation, troubleshooting, automated tests and documentation. The submitted team should review the implementation, disclose any other tools it used and be ready to explain the code and trade-offs.
-
-## Stack and credits
-
-The web client uses HTML, CSS and JavaScript. The API uses FastAPI, Uvicorn, SQLAlchemy Core, psycopg, APScheduler and Python qrcode. PostgreSQL supports concurrent desks. SQLite supports local demos. The mobile client uses React, React Native, Expo, react-native-svg, react-native-safe-area-context, expo-status-bar and base64-js. Tests use unittest, HTTPX and optional Playwright. Optional label extraction uses Tesseract OCR. Bundled font, icon and jsQR notices are in licenses/. See requirements.txt and mobile/package-lock.json for dependencies.
-
-## Demo and technical Q&A
-
-For a three-minute recording show a student adding a delivery, the guard matching its arrival, the friend accepting an invitation and the guard scanning and confirming the handoff. Reuse the same QR to demonstrate rejection. Finish with the audit log. Use fictional accounts. Share a working deployment and test logins privately with judges. Never publish credentials in the repository.
+See [DEPLOY.md](DEPLOY.md) for PostgreSQL configuration, account provisioning and optional email alerts. Share test credentials privately with reviewers.
 
 At higher load the full dashboard refreshes and single scheduler would be early bottlenecks. Paginate history, measure connection usage and move reminders to a dedicated worker before scaling horizontally. The in-process rate limits cover a single instance. A production pilot needs perimeter limits, operational review and verified recovery procedures.
