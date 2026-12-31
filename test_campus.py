@@ -334,9 +334,36 @@ class CampusTests(unittest.TestCase):
                 db.one("SELECT status FROM parcels WHERE id=4")["status"], "ESCALATED"
             )
         self.reject(self.owner, "pass")
+        self.reject(self.desk, "release", reason="Escalated", checked=True)
         self.do("ADM01", "return", reason="Confirmed return", checked=True)
         self.reject("ADM01", "release", reason="Late", checked=True)
         self.reject(self.owner, "pass")
+
+    def test_gate_clearance(self):
+        pid = self.do(self.desk, "register", student=self.owner, hold=True,
+                      tracking="GATE01", carrier="Local", point="Main Gate", shelf="A")["pid"]
+        args = dict(id=pid, checked=True, reason="Label and recipient verified")
+        def can_clear():
+            return next(p["canClear"] for p in self.do(self.desk, "state")["parcels"]
+                        if p["id"] == pid)
+        self.assertTrue(can_clear())
+        self.reject(self.owner, "release", **args)
+        self.reject(self.desk, "release", id=pid, reason="Unchecked")
+        self.reject(self.desk, "release", id=pid, checked=True)
+        self.reject(self.desk, "correct", student=self.friend, **args)
+        self.reject(self.desk, "return", **args)
+        self.do(self.desk, "release", **args)
+        self.assertFalse(can_clear())
+        self.reject(self.desk, "release", **args)
+        self.assertTrue(self.do(self.owner, "pass", id=pid)["code"])
+        self.do(self.owner, "invite", id=pid, student=self.friend, minutes=30)
+        self.assertTrue(any(row["action"] == "release" and row["actor"] == self.desk
+                            and row["pid"] == pid for row in self.do("ADM01", "audit")["logs"]))
+        self.do(self.owner, "report", id=pid, issue="Wrong parcel")
+        self.reject(self.desk, "release", **args)
+        self.do("ADM01", "resolve", id=pid, resolution="Verified")
+        self.reject(self.desk, "release", **args)
+        self.do("ADM01", "release", **args)
 
     def test_unknown_correction_and_hold(self):
         pid = self.do(
@@ -349,7 +376,9 @@ class CampusTests(unittest.TestCase):
             shelf="X",
         )["pid"]
         self.reject(self.owner, "pass", id=pid)
+        self.reject(self.desk, "release", id=pid, checked=True, reason="Unknown")
         self.do("ADM01", "correct", id=pid, student=self.owner, reason="Matched ID")
+        self.reject(self.desk, "release", id=pid, checked=True, reason="Reassigned")
         self.reject(self.owner, "pass", id=pid)
         self.do("ADM01", "release", id=pid, checked=True, reason="Desk checked")
         code = self.do(self.owner, "pass", id=pid)["code"]

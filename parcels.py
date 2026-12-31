@@ -84,7 +84,11 @@ def register(db, actor, owner, carrier, tracking, point, shelf, ts=None, hold=Fa
     return pid
 
 
-VIEW = """SELECT p.*,o.name AS "ownerName",d.id AS delegation,d.friend,d.expires,d.accepted_at AS accepted,
+VIEW = """SELECT p.*,o.name AS "ownerName",
+ CASE WHEN p.status='HOLD' AND p.owner IS NOT NULL THEN
+    (SELECT e.recipient FROM events e WHERE e.pid=p.id ORDER BY e.id LIMIT 1)=p.owner
+    AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.pid=p.id AND a.action='correct')
+ END AS original_recipient,d.id AS delegation,d.friend,d.expires,d.accepted_at AS accepted,
  f.name AS "friendName",c.collector,c.collected,c.method,v.name AS "collectorName",
  r.slot,q.queued,h.issue,h.author,h.resolution,h.id AS dispute,
  x.id AS override_id,x.status AS approval,x.expires AS approval_until,x.guard,x.reason,x.uid AS nominee

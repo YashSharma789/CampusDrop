@@ -233,6 +233,16 @@ def demo_accounts(db):
     )
 
 
+def routine_hold(p):
+    # HOLD also covers reassignment and disputes. Fail closed if the
+    # original registration is missing or the review deadline has passed.
+    return bool(
+        p["status"] == "HOLD" and p["owner"] and p["original_recipient"]
+        and not p["dispute"] and not p["collected"] and not p["returned"]
+        and p["deadline"] and p["deadline"] > now()
+    )
+
+
 def state(db, u):
     uid, role = u["id"], u["role"]
     s = role == "student"
@@ -249,6 +259,9 @@ def state(db, u):
     ):
         queues[q["point"]].append(q["id"])
     for p in parcels:
+        if role == "security":
+            p["canClear"] = routine_hold(p)
+        p.pop("original_recipient", None)
         if p["queued"] and p["id"] in queues[p["point"]]:
             p["position"] = queues[p["point"]].index(p["id"]) + 1
         if s:
@@ -626,7 +639,10 @@ def execute(db, u, action, data, authorization):
             pause(db, pid, "HOLD")
         return {}
     if action in ("resolve", "release", "return", "correct"):
-        only("admin")
+        if action == "release" and role == "security":
+            check(routine_hold(p), "This parcel requires administrator review.", 403)
+        else:
+            only("admin")
         if action == "resolve":
             check(
                 data.get("dispute", p["dispute"]) == p["dispute"],
@@ -669,7 +685,8 @@ def execute(db, u, action, data, authorization):
                 )
                 student(db, p["owner"])
                 db.run(
-                    "UPDATE parcels SET status='READY',reminded=1,deadline=? WHERE id=?",
+                    "UPDATE parcels SET status='READY',reminded=?,deadline=? WHERE id=?",
+                    0 if role == "security" else 1,
                     now() + 172800,
                     pid,
                 )

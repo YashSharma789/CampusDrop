@@ -16,6 +16,8 @@ function controls(p) {
   } else if (!admin && isReady(p) && (!p.friend || p.accepted)) {
     html += btn("override", "No phone", "users", "", p.id);
   }
+  if (!admin && p.canClear)
+    html += btn("release", "Clear for pickup", "check", "primary", p.id);
   if (admin && !isReady(p) && !closed(p) && (!p.issue || p.resolution)) {
     if (p.owner)
       html += btn("release", "Clear for pickup", "check", "primary", p.id);
@@ -32,7 +34,11 @@ function context(p) {
     (p.status === "ESCALATED"
       ? '<p class="attention">Unclaimed for 48 hours. Pickup paused for admin review.</p>'
       : p.status === "HOLD"
-        ? '<p class="attention">Collection paused. Verify the recipient and resolve any open issue.</p>'
+        ? state.user.role === "security"
+          ? p.canClear
+            ? '<p class="attention">Check the recipient, label and any pickup restrictions before clearing.</p>'
+            : '<p class="attention">On hold for administrator review.</p>'
+          : '<p class="attention">Collection paused. Verify the recipient and resolve any open issue.</p>'
         : p.returned
           ? `<p>Returned to courier · ${stamp(p.returned)}</p>`
           : "")
@@ -134,7 +140,7 @@ async function operations(a, p, id) {
     case "release":
       show(
         a === "release"
-          ? "Clear for another 48 hours"
+          ? "Clear for pickup · 48 hours"
           : "Return parcel to courier",
         info(p) +
           form(
