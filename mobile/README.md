@@ -23,6 +23,18 @@ npx expo start
 
 Open the app, select Yash and register a delivery. In the laptop browser at http://127.0.0.1:8000 switch to Ravi and receive the delivery. Pull to refresh the app, open the QR and scan it with the guard's browser. Never use an HTTP demo for real student data.
 
+## Connect to the Dev Duel deployment
+
+From the `mobile` folder, run these PowerShell commands to launch Expo against the [hosted server](https://campusdrop-3an8.onrender.com/).
+
+~~~powershell
+npm ci
+$env:EXPO_PUBLIC_CAMPUS_URL="https://campusdrop-3an8.onrender.com"
+npx expo start --clear
+~~~
+
+Sign in with an issued student account. The sample role switcher is available in the local demo only.
+
 ## Campus build
 
 Set EXPO_PUBLIC_CAMPUS_URL to the HTTPS API origin before building. Only this public address belongs in the mobile environment. Use Campus ID and password, or select Activate account and enter your one-time code from an administrator. Expo Go supports the sample demo on a matching SDK version. Build with npx expo run:android or npx expo run:ios on a Mac with Xcode. Test physical scanning before distribution. No signing credentials or store releases are included.

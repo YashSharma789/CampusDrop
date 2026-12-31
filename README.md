@@ -2,7 +2,7 @@
 
 **Dev Duel · Beyond the Group Chat**
 
-[Open CampusDrop on Render](https://campusdrop-portal.onrender.com/) · [Local setup](#local-setup) · [Two-minute walkthrough](#two-minute-demo) · [Architecture](#how-the-project-fits-together) · [Verification](#verification)
+[Open CampusDrop on Render](https://campusdrop-3an8.onrender.com/) · [Local setup](#local-setup) · [Two-minute walkthrough](#two-minute-demo) · [Architecture](#how-the-project-fits-together) · [Verification](#verification)
 
 When a student is in class, a friend can collect a parcel without borrowing the student's password or delivery OTP. The student names a friend and sets a deadline. The friend accepts, then presents a single-use QR pass and a physical campus ID at the gate. The owner can revoke permission until the handoff is confirmed.
 
@@ -10,8 +10,14 @@ When a student is in class, a friend can collect a parcel without borrowing the 
 
 | Environment | How to start |
 | --- | --- |
-| [Live deployment](https://campusdrop-portal.onrender.com/) | Use an issued campus ID and password. First-time students need a one-time activation code from an administrator. |
+| [Live deployment](https://campusdrop-3an8.onrender.com/) | Use an issued campus ID and password. First-time students need a one-time activation code from an administrator. |
 | [Local demo](#local-setup) | Run the app with sample data and switch roles from the avatar menu. No activation code or external database is needed. |
+
+### Reviewer access
+
+For a live walkthrough, use the [CampusDrop sign-in page](https://campusdrop-3an8.onrender.com/) with test accounts supplied privately by the team. Use separate browser profiles for the parcel owner, the friend and the security desk. Keep administrator credentials private.
+
+For a walkthrough without credentials, [start the local demo](#local-setup) and follow the [two-minute pickup scenario](#two-minute-demo). The sample IDs below work only in the local demo.
 
 **Try revoking a pass after the guard scans it.** Follow the [walkthrough](#two-minute-demo) and pause before the guard confirms. Revoke the invitation as the owner, then return to the guard and confirm. The server checks permission again and rejects the handoff. A successful scan alone cannot release a parcel.
 

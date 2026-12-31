@@ -2,6 +2,14 @@
 
 CampusDrop serves one institution per installation. Use a private PostgreSQL database for each institution and HTTPS for every hosted client. The website and Expo app use the same API. The sample account switcher is for the private demo only.
 
+## Dev Duel deployment
+
+The [live website](https://campusdrop-3an8.onrender.com/) runs on the Render service **CampusDrop**. Use this origin for the submission, the Expo client and sign-in tests. The service named `campusdrop-portal` is a separate deployment. The name in `render.yaml` is for provisioning and does not select the live server.
+
+1. Check [service health](https://campusdrop-3an8.onrender.com/health) and confirm the application returns `{"ok":true}`. This verifies database connectivity only.
+2. Verify sign-in with an issued test account on the same website. If a reset succeeds but login fails, check the browser hostname and confirm the operator and web service use the same PostgreSQL database before resetting again.
+3. Before recording, test a pickup and a revoked pass with synthetic data. Keep credentials, connection strings and usable QR codes out of the recording.
+
 ## Local PostgreSQL with Docker Compose
 
 Set PG_PASSWORD in your terminal to a long random alphanumeric value for the local database. Compose embeds it in a URL. Do not commit it. Run these commands from the extracted folder.
