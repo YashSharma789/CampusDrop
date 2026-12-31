@@ -39,6 +39,7 @@ async function api(action, data, key) {
   if (!r.ok)
     throw Object.assign(Error(j.detail || "Please try again."), {
       status: r.status,
+      retry: Number(r.headers.get("Retry-After")),
     });
   return j;
 }
@@ -148,6 +149,19 @@ function Home() {
     [tracking, track] = useState(""),
     [eta, date] = useState(""),
     [friend, student] = useState("");
+  const [locks, setLocks] = useState({});
+  const [clock, tick] = useState(Date.now());
+  const until = activating ? 0 : locks[id.trim().toUpperCase()] || 0;
+  const remaining = Math.max(0, Math.ceil((until - clock) / 1000));
+  useEffect(() => {
+    tick(Date.now());
+    if (!until || until <= Date.now()) return;
+    const timer = setInterval(() => {
+      tick(Date.now());
+      if (until <= Date.now()) clearInterval(timer);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [until]);
   function reset() {
     session("");
     update(null);
@@ -167,7 +181,8 @@ function Home() {
     try {
       await fn();
     } catch (e) {
-      if (e.status === 401) reset();
+      if (e.status === 401 && state) reset();
+      if (e.retry > 0) return;
       message(e.message);
       Alert.alert("CampusDrop", e.message);
     } finally {
@@ -179,13 +194,19 @@ function Home() {
     setup();
   }, []);
   async function login(data) {
-    if (!data) return;
-    const k = (
-      await api(
+    if (!data || remaining) return;
+    const k = (await api(
         activating ? "signup" : "login",
         activating ? { ...data, code } : data,
-      )
-    ).token;
+    ).catch((err) => {
+      pw("");
+      if (!activating && err.retry > 0) {
+        tick(Date.now());
+        setLocks((old) => ({ ...old, [data.id.trim().toUpperCase()]: Date.now() + err.retry * 1000 }));
+      }
+      throw err;
+    })).token;
+    setLocks({});
     setActivating(false);
     setCode("");
     const view = await api("state", {}, k);
@@ -225,7 +246,8 @@ function Home() {
         }
       } catch (e) {
         if (valid) {
-          if (e.status === 401) reset();
+          if (e.status === 401 && state) reset();
+      if (e.retry > 0) return;
           message(e.message);
         }
       }
@@ -373,16 +395,18 @@ function Home() {
                 )}
                 <Field
                   hint={
-                    activating ? "New password (12–128 characters)" : "Password"
+                    activating ? "New password (6–128 characters)" : "Password"
                   }
                   secret
                   value={password}
                   set={pw}
                 />
-                <Button
+                {remaining > 0 ? (
+                  <Copy>Too many incorrect passwords. Try again in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</Copy>
+                ) : <Button
                   title={activating ? "Activate and sign in" : "Sign in"}
                   onPress={() => run(() => login({ id, password }))}
-                />
+                />}
                 <Button
                   secondary
                   title={

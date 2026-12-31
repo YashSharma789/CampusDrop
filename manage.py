@@ -4,15 +4,16 @@ import os, sys, re, getpass
 from sqlalchemy.exc import IntegrityError
 
 os.environ["CAMPUS_MODE"] = "campus"
+from accounts import clear_failures
 from app import transaction, password, audit, now
 
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "reset":
         uid = sys.argv[2].strip().upper()
-        pw = getpass.getpass("New password (12–128 characters): ")
+        pw = getpass.getpass("New password (6–128 characters): ")
         if (
-            not 12 <= len(pw) <= 128
+            not 6 <= len(pw) <= 128
             or not pw.strip()
             or pw != getpass.getpass("Repeat password: ")
         ):
@@ -33,6 +34,7 @@ def main():
                 now(),
                 uid,
             )
+            clear_failures(db, uid)
             audit(db, "Operator", "Password reset", uid)
         print("Reset complete")
         return
@@ -42,9 +44,9 @@ def main():
     uid = uid.upper()
     if not re.fullmatch(r"[A-Z0-9_-]{2,30}", uid) or not name.strip():
         sys.exit("Invalid ID or name")
-    pw = getpass.getpass("Password (at least 12 characters): ")
+    pw = getpass.getpass("Password (at least 6 characters): ")
     if (
-        not 12 <= len(pw) <= 128
+        not 6 <= len(pw) <= 128
         or not pw.strip()
         or pw != getpass.getpass("Repeat password: ")
     ):

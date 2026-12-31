@@ -27,3 +27,5 @@ CREATE TABLE IF NOT EXISTS expected_parcels(
  carrier TEXT NOT NULL, tracking TEXT, eta TEXT, created BIGINT NOT NULL,
  UNIQUE(owner,tracking)
 );
+CREATE TABLE IF NOT EXISTS login_limits(subject TEXT PRIMARY KEY, failures INTEGER NOT NULL, expires BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS login_limits_expiry ON login_limits(expires);

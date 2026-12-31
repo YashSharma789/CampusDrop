@@ -26,9 +26,9 @@ def main():
                 )
             print("First run. Create a password for local administrator ADMIN.")
             while True:
-                pw = getpass.getpass("New password (12 to 128 characters): ")
+                pw = getpass.getpass("New password (6 to 128 characters): ")
                 if (
-                    12 <= len(pw) <= 128
+                    6 <= len(pw) <= 128
                     and pw.strip()
                     and pw == getpass.getpass("Repeat password: ")
                 ):

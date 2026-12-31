@@ -49,10 +49,12 @@ Review all existing student IDs and privileged roles against the campus roster, 
 
 Remove outdated provider variables from the target environment. When replacing an older checkout, remove static/push-worker.js and use the new mobile lockfile. No external authentication provider is required.
 
-For least privilege, an operator can first initialize the private campusdrop schema using schema.sql with AUTO_ID replaced by SERIAL, set search_path to campusdrop before executing it and insert (1,'campus') into instance. Give the runtime login schema and sequence usage, read access, insert-only writes to audit_logs, events and collections, insert/update permission on users, pickup_points, parcels, delegations, pickup_tokens, overrides, disputes and notifications, plus insert/update/delete on sessions, queue_entries, reservations and expected_parcels. Set CAMPUS_SCHEMA_READY=true. Keep schema changes with the database administrator.
+For least privilege, an operator can first initialize the private campusdrop schema using schema.sql with AUTO_ID replaced by SERIAL, set search_path to campusdrop before executing it and insert (1,'campus') into instance. Give the runtime login schema and sequence usage, read access, insert-only writes to audit_logs, events and collections, insert/update permission on users, pickup_points, parcels, delegations, pickup_tokens, overrides, disputes and notifications, plus insert/update/delete on login_limits, sessions, queue_entries, reservations and expected_parcels. Set CAMPUS_SCHEMA_READY=true. Keep schema changes with the database administrator.
 
 ## Notifications and testing
 
 The bell and live dashboard work without email. Optional SMTP sends generic update messages for events less than one day old, with up to five attempts. Configure a provider that supports your host's outbound network. Test with an inbox you control. Sending is best effort. The in-app record remains available.
 
 Run python -m unittest -v with the project interpreter. To exercise PostgreSQL, set PG_TEST_URL to a disposable database before running the suite and python pg_migration_check.py. These tests create isolated schemas. Discard the test database afterwards. For browser checks, install Playwright in the same environment, run python -m playwright install chromium and python browser_check.py.
+
+For pre-provisioned databases, apply the login_limits table and index from schema.sql and grant the application read and write access before upgrading. Standard startup creates them automatically.

@@ -47,6 +47,9 @@ Extract the ZIP to a writable folder. With Python 3.12 installed, double-click *
 
 ## Activate a campus account
 
+Campus passwords accept 6–128 characters. Choose a longer unique passphrase when possible. Five incorrect passwords for the same campus ID trigger a two-minute lock. A successful login, verified password reset or 15 minutes without another failure clears a partial count.
+
+
 1. Sign in as an administrator and open **Accounts → Add account**. Check the physical campus ID against the institution's records. Choose Student, enter the ID and name, and confirm the check. Use a verified contact address only with consent.
 2. Give the one-time code directly to the verified student. The student selects **Activate account or reset password** on the website or app, enters the campus ID and code, and creates a password. The code expires in 15 minutes. Each student can keep up to ten open expected deliveries.
 3. For lost passwords or expired codes, verify the ID again and use **Accounts → Reset**. This signs out the account and invalidates its unused QR passes. The new code is shown only once. Administrator recovery is described below.

@@ -113,7 +113,9 @@ async function call(action, data = {}, key = token) {
       closeModal();
       signIn();
     }
-    throw Error(j.detail || "Request failed.");
+    throw Object.assign(Error(j.detail || "Request failed."), {
+      retry: Number(r.headers.get("Retry-After")),
+    });
   }
   return j;
 }
@@ -135,6 +137,30 @@ const initials = (name) =>
 const themeButton = () =>
   `<button class="plain" data-action="theme" aria-label="Switch to ${theme() === "dark" ? "Majestic Blue" : "Midnight Blue"} theme">${icon(theme() === "dark" ? "sun" : "moon")}</button>`;
 const brand = `<div class="brand"><img src="icon.svg" alt="">Campus<span>Drop</span></div>`;
+function watchLogin(form) {
+  const id = form.elements.namedItem("id");
+  const button = form.querySelector("button");
+  const notice = form.querySelector("[role=status]");
+  let timer;
+  function update() {
+    clearTimeout(timer);
+    if (!form.isConnected) return;
+    const key = "retry:" + id.value.trim().toUpperCase();
+    const seconds = Math.ceil((Number(sessionStorage.getItem(key)) - Date.now()) / 1000);
+    button.disabled = seconds > 0;
+    if (seconds > 0) {
+      const clock = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+      notice.textContent = "Too many incorrect passwords. Try again in " + clock;
+      timer = setTimeout(update, 500);
+    } else {
+      sessionStorage.removeItem(key);
+      notice.textContent = "";
+    }
+  }
+  id.oninput = update;
+  form.updateTimer = update;
+  update();
+}
 function signIn() {
   streamAbort?.abort();
   token = "";
@@ -143,11 +169,12 @@ function signIn() {
   lastView = "";
   $("header").innerHTML = "";
   document.body.classList.remove("signed");
-  main.innerHTML = `<section class="login panel">${brand}<h2>Sign in</h2><p>${esc(cfg.university)}</p>${cfg.accounts.length ? accountList() : `<form data-form="login">${input("Campus ID", "id", "e.g. ST101", 30)}${input("Password", "password", "", 128, "password")}<button class="primary">Sign in</button></form>${btn("showSignUp", "Activate account or reset password", "user-plus", "wide soft")}<p>New here? Show your campus ID at the desk for an activation code.</p>`}</section>`;
+  main.innerHTML = `<section class="login panel">${brand}<h2>Sign in</h2><p>${esc(cfg.university)}</p>${cfg.accounts.length ? accountList() : `<form data-form="login">${input("Campus ID", "id", "e.g. ST101", 30)}${input("Password", "password", "", 128, "password")}<div role="status"></div><button class="primary">Sign in</button></form>${btn("showSignUp", "Activate account or reset password", "user-plus", "wide soft")}<p>New here? Show your campus ID at the desk for an activation code.</p>`}</section>`;
+  if (!cfg.accounts.length) watchLogin(main.querySelector("form"));
 }
 function signUp() {
   main.innerHTML = `<section class="login panel">${brand}<h2>Set your password</h2><p>Use the one-time code from your campus administrator. It expires in 15 minutes.</p>
- <form data-form="activate">${input("Campus ID", "id", "e.g. ST101", 30)}${input("Activation or reset code", "code", "Code from the desk", 64)}${input("New password", "password", "12–128 characters", 128, "password")}<button class="primary">Activate and sign in</button></form>${btn("showSignIn", "Back to sign in", "", "wide soft")}</section>`;
+ <form data-form="activate">${input("Campus ID", "id", "e.g. ST101", 30)}${input("Activation or reset code", "code", "Code from the desk", 64)}${input("New password", "password", "6–128 characters", 128, "password")}<button class="primary">Activate and sign in</button></form>${btn("showSignIn", "Back to sign in", "", "wide soft")}</section>`;
 }
 async function login(data) {
   const key = (await call("login", data)).token;
@@ -1076,7 +1103,19 @@ document.onsubmit = async (e) => {
       signIn();
       return toast("Password changed. Sign in again.");
     }
-    if (a == "login") return await login(d);
+    if (a === "login") {
+      try {
+        return await login(d);
+      } catch (error) {
+        if (error.retry > 0) {
+          sessionStorage.setItem("retry:" + d.id.trim().toUpperCase(), Date.now() + error.retry * 1000);
+        } else {
+          f.querySelector("[role=status]").textContent = error.message;
+        }
+        f.elements.namedItem("password").value = "";
+        return;
+      }
+    }
     if (a === "activate") {
       token = sessionStorage.keyCD = (await call("activate", d)).token;
       page = "Overview";
@@ -1181,6 +1220,9 @@ document.onsubmit = async (e) => {
     fail(err);
   } finally {
     b.disabled = false;
+    if (a === "login" && f.isConnected && f.updateTimer) {
+      if (sessionStorage.getItem("retry:" + d.id.trim().toUpperCase())) f.updateTimer();
+    }
   }
 };
 async function start() {

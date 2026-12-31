@@ -35,6 +35,7 @@ from accounts import (
     bootstrap,
     activate,
     authenticate,
+    clear_failures,
     issue_code,
     validate_password,
 )
@@ -127,6 +128,7 @@ def init():
 
 def tick():
     with transaction() as db:
+        db.run("DELETE FROM login_limits WHERE expires<=?", now() * 1000)
         expire(db)
 
 
@@ -204,7 +206,14 @@ def login(data: dict, request: Request = None):
     if request and not DEMO:
         limit(("login", request.client.host if request.client else "global"), 15)
     with transaction() as db:
-        return authenticate(db, data, DEMO)
+        # Commit failed attempts before returning the HTTP error.
+        try:
+            return authenticate(db, data, DEMO)
+        except HTTPException as exc:
+            if exc.status_code not in (401, 429):
+                raise
+            failure = exc
+    raise failure
 
 
 @app.post("/api/auth/signup")
@@ -479,6 +488,7 @@ def execute(db, u, action, data, authorization):
         check(new != data["current"], "Choose a different password.")
         db.run("UPDATE users SET password=? WHERE id=?", password(new), uid)
         db.run("DELETE FROM sessions WHERE uid=?", uid)
+        clear_failures(db, uid)
         audit(db, uid, "password changed", uid)
         return {}
 

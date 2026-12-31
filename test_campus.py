@@ -14,6 +14,44 @@ import app as server
 
 
 class CampusTests(unittest.TestCase):
+    def test_login_timer(self):
+        from fastapi.testclient import TestClient
+        client = TestClient(server.app)
+        good = dict(id=self.owner, password="abc123")
+        bad = dict(id=" st101 ", password="wrong")
+        with server.transaction() as db:
+            db.run("UPDATE users SET password=? WHERE id=?", server.password("abc123"), self.owner)
+        with patch.object(server, "DEMO", False), patch("time.time", return_value=2000000000) as clock:
+            server.validate_password("abc123")
+            for invalid in ("abc12", "      ", "x"*129):
+                with self.assertRaises(HTTPException):
+                    server.validate_password(invalid)
+            for n in (4, 3, 2, 1):
+                r = client.post("/api/login", json=bad)
+                self.assertEqual(r.status_code, 401)
+                self.assertIn(str(n), r.json()["detail"])
+            r = client.post("/api/auth/login", json=bad)
+            self.assertEqual(r.status_code, 429)
+            self.assertEqual(r.headers["retry-after"], "120")
+            clock.return_value += 119
+            r = client.post("/api/login", json=good)
+            self.assertEqual(r.headers["retry-after"], "1")
+            self.assertEqual(client.post("/api/login", json=dict(bad, id=self.friend)).status_code, 401)
+            clock.return_value += 1
+            self.assertEqual(client.post("/api/login", json=good).status_code, 200)
+            self.assertEqual(client.post("/api/login", json=bad).status_code, 401)
+            self.assertEqual(client.post("/api/login", json=good).status_code, 200)
+            self.assertIn("4 attempts", client.post("/api/login", json=bad).json()["detail"])
+
+    def test_concurrent_password_failures(self):
+        def attempt(i):
+            try:
+                server.login(dict(id=self.owner, password="wrong"))
+            except HTTPException as e:
+                return e.status_code
+        with patch.object(server, "DEMO", False), ThreadPoolExecutor(6) as pool:
+            self.assertEqual(sorted(pool.map(attempt, range(6))), [401]*4 + [429]*2)
+
     def setUp(self):
         server.DB = os.getenv("PG_TEST_URL") or os.path.join(
             folder.name, self._testMethodName + ".db"

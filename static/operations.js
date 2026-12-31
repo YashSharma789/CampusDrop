@@ -207,7 +207,7 @@ async function operations(a, p, id) {
                 : input(
                   "Staff password",
                   "password",
-                  "12–128 characters",
+                  "6–128 characters",
                   128,
                   "password",
                 ));
@@ -217,7 +217,7 @@ async function operations(a, p, id) {
     case "changePassword":
       show("Change password", form("change_password",
         confirmAdmin() +
-        input("New password", "password", "12–128 characters", 128, "password") +
+        input("New password", "password", "6–128 characters", 128, "password") +
         input("Repeat new password", "repeat", "", 128, "password") +
         "<p>This signs you out on all devices.</p>", "Change password"));
       break;
