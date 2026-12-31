@@ -37,6 +37,56 @@ class CampusTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             self.do(*args, **kwargs)
 
+    def test_admin_lifecycle(self):
+        admin, other = "ADM01", "ADM02"
+        pw, new = "local test only", "changed password"
+        with server.transaction() as db:
+            db.run("UPDATE users SET password=? WHERE id=?", server.password(pw), admin)
+        with patch.object(server, "DEMO", False):
+            data = dict(role="admin", student=other, name="Backup", checked=True)
+            self.reject(admin, "create", **data)
+            code = self.do(admin, "create", current=pw, **data)["code"]
+            invite = dict(id=other, code=code, password=new)
+            with server.transaction() as db:
+                self.keys[other] = server.activate(db, invite, server.audit)["token"]
+            with self.assertRaises(HTTPException), server.transaction() as db:
+                server.activate(db, invite, server.audit)
+            self.reject(admin, "toggle", student=admin, expected=1, current=pw)
+            self.reject(admin, "reset_code", student=admin, checked=True, current=pw)
+            self.reject(admin, "reset_code", student=other, checked=True, current="bad")
+            self.do(admin, "reset_code", student=other, checked=True, current=pw)
+            self.reject(other, "users")
+            self.do(admin, "toggle", student=other, expected=1, current=pw)
+            self.reject(admin, "toggle", student=other, expected=1, current=pw)
+            self.do(admin, "toggle", student=other, expected=0, current=pw)
+            self.reject(self.owner, "change_password", current=pw, password=new)
+            self.reject(admin, "change_password", current="incorrect", password=new)
+            self.do(admin, "change_password", current=pw, password=new)
+            self.reject(admin, "users")
+            with self.assertRaises(HTTPException):
+                server.login(dict(id=admin, password=pw))
+            self.keys[admin] = server.login(dict(id=admin, password=new))["token"]
+            logs = self.do(admin, "audit")["logs"]
+            self.assertIn("password changed", [r["action"] for r in logs])
+            for secret in (pw, new, code):
+                self.assertNotIn(secret, str(logs))
+
+    def test_mutual_disable(self):
+        with server.transaction() as db:
+            db.run("INSERT INTO users(id,name,role) VALUES('ADM02','Second','admin')")
+        self.keys["ADM02"] = server.login({"id": "ADM02"})["token"]
+
+        def disable(pair):
+            try:
+                self.do(pair[0], "toggle", student=pair[1])
+                return True
+            except HTTPException:
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(disable, [("ADM01", "ADM02"), ("ADM02", "ADM01")]))
+        self.assertEqual(sum(results), 1)
+
     def test_expected_privacy_edit_cancel(self):
         ref = self.do(self.owner, "expect", carrier="Amazon")["ref"]
         self.assertFalse(self.do(self.friend, "state")["expected"])

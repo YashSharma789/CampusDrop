@@ -46,6 +46,7 @@ const checkBox = (name, title, required = false) =>
 const reason = () =>
   input("Reason", "reason", "Add a short note for the audit log", 250);
 async function operations(a, p, id) {
+  const confirmAdmin = () => input("Your current administrator password", "current", "", 128, "password");
   const identity = () =>
     lines([
       ["Owner", p.ownerName || "Unassigned"],
@@ -159,7 +160,7 @@ async function operations(a, p, id) {
           result.users
             .map(
               (u) =>
-                `<div class="line"><span class="grow">${esc(u.name)}<small>${esc(u.id)} · ${esc(u.role)}</small></span>${u.id === state.user.id ? "You" : (!cfg.accounts.length && u.enabled && u.role !== "admin" ? btn("resetCode", "Reset", "", "soft", u.id) : "") + btn("toggle", u.enabled ? "Disable" : "Enable", "", "", u.id)}</div>`,
+                `<div class="line"><span class="grow">${esc(u.name)}<small>${esc(u.id)} · ${esc(u.role)}</small></span>${u.id === state.user.id ? "You" : (!cfg.accounts.length && u.enabled ? btn(u.role === "admin" ? "resetAdmin" : "resetCode", "Reset", "", "soft", u.id) : "") + btn(!cfg.accounts.length && u.role === "admin" ? (u.enabled ? "disableAdmin" : "enableAdmin") : "toggle", u.enabled ? "Disable" : "Enable", "", "", u.id)}</div>`,
             )
             .join(""),
       );
@@ -195,7 +196,9 @@ async function operations(a, p, id) {
           ($("#credential").innerHTML =
             role.value === "student"
               ? "<p>You’ll receive a code so the student can choose their own password.</p>"
-              : input(
+              : role.value === "admin"
+                ? "<p>Give the verified administrator the one-time code to set their own password.</p>" + confirmAdmin()
+                : input(
                   "Staff password",
                   "password",
                   "12–128 characters",
@@ -205,13 +208,31 @@ async function operations(a, p, id) {
         role.onchange();
       }
       break;
+    case "changePassword":
+      show("Change password", form("change_password",
+        confirmAdmin() +
+        input("New password", "password", "12–128 characters", 128, "password") +
+        input("Repeat new password", "repeat", "", 128, "password") +
+        "<p>This signs you out on all devices.</p>", "Change password"));
+      break;
+    case "disableAdmin":
+    case "enableAdmin": {
+      const disable = a === "disableAdmin";
+      show(disable ? "Disable administrator" : "Enable administrator",
+        lines([["Campus ID", id]]) + form("toggle", confirmAdmin() +
+          checkBox("confirmed", disable ? "Revoke access and sign out this administrator" :
+            "Restore administrator access for this verified person", true), "Confirm"));
+      $("dialog form").payload = { student: id, expected: disable ? 1 : 0 };
+      break;
+    }
+    case "resetAdmin":
     case "resetCode":
       show(
         "Issue a new code",
         lines([["Campus ID", id]]) +
           form(
             "reset_code",
-            checkBox(
+            (a === "resetAdmin" ? confirmAdmin() : "") + checkBox(
               "checked",
               "I verified this ID. Sign out the account and replace its password with a temporary code.",
               true,

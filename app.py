@@ -1,5 +1,6 @@
 """CampusDrop API. The parcel row is the serialization point for every handoff."""
 
+import hmac
 import os, time, secrets, io, re, subprocess, shutil, base64, asyncio, threading
 from pathlib import Path
 from datetime import date
@@ -445,6 +446,29 @@ def execute(db, u, action, data, authorization):
             db.run("DELETE FROM expected_parcels WHERE ref=?", match["ref"])
             audit(db, uid, "expected parcel received", owner, pid)
         return {"pid": pid}
+    def confirm_admin():
+        only("admin")
+        check(not DEMO, "Password changes require campus mode.", 403)
+        limit((uid, "admin_confirmation"), 10)
+        current = data.get("current")
+        stored = u["password"] or ""
+        check(
+            isinstance(current, str) and len(current) <= 128
+            and stored.count(":") == 1
+            and hmac.compare_digest(password(current, stored.split(":")[0]), stored),
+            "Check your current administrator password.", 403,
+        )
+
+    if action == "change_password":
+        confirm_admin()
+        new = data.get("password")
+        validate_password(new)
+        check(new != data["current"], "Choose a different password.")
+        db.run("UPDATE users SET password=? WHERE id=?", password(new), uid)
+        db.run("DELETE FROM sessions WHERE uid=?", uid)
+        audit(db, uid, "password changed", uid)
+        return {}
+
     if action in ("audit", "users", "create", "toggle", "point", "reset_code"):
         only("admin")
         if action == "audit":
@@ -481,10 +505,12 @@ def execute(db, u, action, data, authorization):
                 "SELECT role FROM users WHERE id=? AND enabled=1" + db.lock, target
             )
             check(
-                row and row["role"] != "admin",
+                row and target != uid,
                 "Use the operator console for admin recovery.",
                 403,
             )
+            if row["role"] == "admin":
+                confirm_admin()
             audit(db, uid, "recovery code issued", target)
             return issue_code(db, target)
         if action == "create":
@@ -503,8 +529,10 @@ def execute(db, u, action, data, authorization):
             )
             if not DEMO:
                 check(data.get("checked") is True, "Confirm the campus ID first.")
-            pw = None if DEMO or r == "student" else data.get("password")
-            if not DEMO and r != "student":
+            if not DEMO and r == "admin":
+                confirm_admin()
+            pw = data.get("password") if not DEMO and r == "security" else None
+            if not DEMO and r == "security":
                 validate_password(pw)
             db.run(
                 "INSERT INTO users(id,name,role,email,password,phone) VALUES(?,?,?,?,?,?)",
@@ -516,12 +544,15 @@ def execute(db, u, action, data, authorization):
                 phone,
             )
             audit(db, uid, "create", target + " · " + r)
-            if not DEMO and r == "student":
+            if not DEMO and r in ("student", "admin"):
                 return issue_code(db, target)
         else:
             check(target != uid, "Cannot disable your own account.")
             user = db.one("SELECT * FROM users WHERE id=?" + db.lock, target)
             check(user, "User not found.")
+            if user["role"] == "admin" and not DEMO:
+                confirm_admin()
+                check(data.get("expected") == user["enabled"], "Access changed. Reopen Accounts.", 409)
             if user["enabled"]:
                 check(
                     not db.one(
@@ -823,6 +854,12 @@ def api(action: str, data: dict, authorization: str = Header("")):
     try:
         with transaction() as db:
             u = session(db, authorization)
+            if u["role"] == "admin" and action in ("create", "toggle", "reset_code", "change_password"):
+                # Lock in one order, then recheck the actor after any concurrent
+                # disable/reset. Self-disable and self-reset are forbidden, so
+                # the authenticated actor always remains an active administrator.
+                db.all("SELECT id FROM users WHERE role='admin' ORDER BY id" + db.lock)
+                u = session(db, authorization)
             actor = u["id"]
             if action in (
                 "verify",

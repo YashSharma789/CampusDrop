@@ -835,7 +835,10 @@ async function action(a, id) {
     case "account":
       return show(
         cfg.accounts.length ? "Switch demo role" : "Your account",
-        accountList() + btn("logout", "Sign out", "log-out", "wide"),
+        accountList() +
+          (!cfg.accounts.length && state.user.role === "admin"
+            ? btn("changePassword", "Change password", "", "wide soft") : "") +
+          btn("logout", "Sign out", "log-out", "wide"),
       );
     case "logout":
       await call("logout");
@@ -1066,6 +1069,13 @@ document.onsubmit = async (e) => {
   b.disabled = true;
   try {
     if (f.dataset.id) d.id = +f.dataset.id;
+    if (a === "change_password") {
+      if (d.password !== d.repeat) throw Error("New passwords do not match.");
+      await call(a, { current: d.current, password: d.password });
+      closeModal();
+      signIn();
+      return toast("Password changed. Sign in again.");
+    }
     if (a == "login") return await login(d);
     if (a === "activate") {
       token = sessionStorage.keyCD = (await call("activate", d)).token;

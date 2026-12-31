@@ -43,10 +43,17 @@ Extract the ZIP to a writable folder. With Python 3.12 installed, double-click *
 
 1. Sign in as an administrator and open **Accounts → Add account**. Check the physical campus ID against the institution's records. Choose Student, enter the ID and name, and confirm the check. Use a verified contact address only with consent.
 2. Give the one-time code directly to the verified student. The student selects **Activate account or reset password** on the website or app, enters the campus ID and code, and creates a password. The code expires in 15 minutes. Each student can keep up to ten open expected deliveries.
-3. For lost passwords or expired codes, verify the ID again and use **Accounts → Reset**. This signs out the account and invalidates its unused QR passes. The new code is shown only once. Administrators recover access through the operator terminal described in DEPLOY.md.
+3. For lost passwords or expired codes, verify the ID again and use **Accounts → Reset**. This signs out the account and invalidates its unused QR passes. The new code is shown only once. Administrator recovery is described below.
 4. Staff accounts require an administrator or operator. Only approved staff should receive staff passwords. Existing staff accounts from older versions require manual review.
 
 For an unregistered recipient, security records an unknown recipient on hold. The administrator verifies the person, creates a student record, assigns the parcel and clears the hold. A student without a working phone can collect through the audited two-person approval flow. The guard must wait for confirmation. All handoffs require network access.
+
+## Administrator access in campus mode
+
+- **Add a backup admin.** Open Accounts → Add account, select admin, verify the person's campus ID and enter your own current password. Hand the one-time code directly to that person. They have 15 minutes to activate their account and choose a password.
+- **Change your password.** Open the account menu → Change password. After you save, sign in again on each device.
+- **Recover access.** A different signed-in administrator can verify your ID and use Accounts → Reset with their own password. The code replaces your password immediately. If no administrator can sign in, the database operator must run `python manage.py reset CAMPUS_ID` with the deployment's database connection configured. See [DEPLOY.md](DEPLOY.md).
+- **Replace an administrator.** Verify the replacement can sign in before disabling the previous administrator from Accounts. Disabled accounts retain their audit history. You cannot disable yourself or issue your own reset code. If an activation code was cancelled by disabling an account, issue a fresh code after re-enabling it.
 
 ## Website and mobile app
 
